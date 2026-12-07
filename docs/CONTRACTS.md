@@ -1,0 +1,191 @@
+# Contracts — Member 2
+
+Single source of truth for the vision input, the decision/state output, the Bluetooth byte protocol, and the shared config schema.
+
+**Pump commands are `W` / `X` only.** `W1` / `W0` from the technical PDF are rejected (Playbook wins). See discrepancy D1.
+
+Schema version of the decision object is **1**.
+
+---
+
+## 4.1 Vision input (Member 1 → Member 2)
+
+```json
+{
+  "status": "FIRE",
+  "fire_cells": [{"row": 2, "col": 4, "conf": 0.94}, {"row": 2, "col": 5, "conf": 0.91}],
+  "robot": {"detected": true, "row": 5, "col": 0, "heading": "N"}
+}
+```
+
+Provider interface (identical to Member 1's `vision/detector.py::get_vision_state(frame) -> dict`):
+
+```python
+class VisionProvider(Protocol):
+    def __call__(self, frame=None) -> dict: ...
+```
+
+`main.py` selects the provider from config `vision.source`: `"mock"` (default) or `"detector"` (tries `from vision.detector import get_vision_state`; if import fails → clear error, **no silent fallback to mock**).
+
+`status` values used by Member 2: `SAFE`, `SMOKE`, `FIRE`.
+
+---
+
+## 4.2 Decision / state output (Member 2 → Member 3)
+
+Include `"schema_version": 1`. Required keys are never missing (use `null`, not omission):
+
+```json
+{
+  "schema_version": 1,
+  "timestamp": "2026-12-07T12:00:00+00:00",
+  "action_state": "NAVIGATING",
+  "selected_fire_zone": "food_court",
+  "selected_fire_cluster": {"id": 0, "cells": [[2,4],[2,5]], "size": 2, "zone": "food_court"},
+  "target_standoff_cell": [2, 3],
+  "path": [[5,0],[4,0],[3,0],[2,0]],
+  "next_command": "F",
+  "commands_queue": ["F","F","F","R","F"],
+  "water_allowed": true,
+  "priority_score": 7.5,
+  "robot_position": [5, 0],
+  "robot_heading": "N",
+  "fire_clusters": [],
+  "unreachable_clusters": [],
+  "last_ack": "K",
+  "flame_confirmed": false,
+  "pump_on": false,
+  "bluetooth_connected": true,
+  "obstacle_detected": false,
+  "error_code": null,
+  "error_message": null,
+  "warnings": [],
+  "command_log": [{"t": "…", "cmd": "F", "ack": "K"}]
+}
+```
+
+`action_state` enum (so Member 3 can build badges):
+
+`IDLE`, `PLANNING`, `NAVIGATING`, `ARRIVED`, `SPRAYING`, `SAFETY_HOLD`, `OBSTACLE_BLOCKED`, `COMPLETED`, `COMMUNICATION_ERROR`, plus **`PLANNING_ERROR`** (no reachable standoff / invalid input / robot not detected; distinguished by `error_code`).
+
+`ARRIVED` means the robot is at the standoff cell **and** its heading faces the fire. Reaching an adjacent cell is not enough.
+
+`error_code` enum:
+
+`INVALID_INPUT`, `ROBOT_NOT_DETECTED`, `ROBOT_IN_FIRE_CELL`, `NO_REACHABLE_STANDOFF`, `CONFIG_ERROR`, `ACK_TIMEOUT`, `BT_DISCONNECTED`, `OBSTACLE`.
+
+State-file writing is **atomic** (write a temp file in the same directory, then `os.replace`) so the dashboard never reads half a file. A failed write is logged and does not crash the main loop.
+
+Paths (discrepancy D3):
+
+- Default `output.state_path` is `shared/state.json`.
+- Also mirror to `output.mirror_path`, default `outputs/navigation_state.json`.
+- Member 3 still needs to confirm which path the dashboard reads (open question Q3).
+
+---
+
+## 4.3 Bluetooth protocol (Member 2 ↔ Member 4)
+
+The standalone `docs/ARDUINO_CONTRACT.md` is written in M9. This section is the normative protocol until then.
+
+| Byte | Dir | Meaning |
+|------|-----|---------|
+| `F` | PC→Ard | Forward exactly 1 cell (calibrated by Member 4) |
+| `L` / `R` | PC→Ard | Turn 90° left / right |
+| `S` | PC→Ard | Emergency stop (motors off) |
+| `W` / `X` | PC→Ard | Pump ON / OFF (**not** `W1`/`W0`) |
+| `K` | Ard→PC | Command completed, ready |
+| `O` | Ard→PC | Obstacle < 15 cm; motors already stopped by Arduino |
+| `B` | Ard→PC | Flame confirmed in front of nozzle |
+
+Link: HC-05, 9600 baud, 8N1, no line terminators. One ASCII byte per command.
+
+Arduino local safety (ultrasonic stop, flame confirm) works even if the laptop is silent.
+
+Questions Member 4 still has to answer (defaults Member 2 will use until then are in `docs/OPEN_QUESTIONS.md`):
+
+- Q8. Does `K` follow `S` / `W` / `X`, or only `F` / `L` / `R`?
+- Q9. When `O` fires mid-`F`, is the robot guaranteed stopped, and is a `K` also sent?
+- Q10. Does the Arduino require the IR flame sensor to confirm before honoring `W`, and does it auto-stop the pump when the flame disappears? Is there a pump watchdog timeout?
+- Q11. Is `B` sent once or continuously while flame is visible?
+- Q12. Turn and forward durations (so ack timeouts are realistic).
+
+Canonical mock flag is `bluetooth.mock`. A top-level `mock_bt` key is accepted as an alias. If both are present and disagree, `bluetooth.mock` wins and a warning is logged (discrepancy D4).
+
+---
+
+## 4.4 Shared config schema
+
+Member 2 **adds** the `priority`, `navigation`, `controller`, `bluetooth`, `vision`, and `output` namespaces. It does not rename `grid` or `zones` without team agreement (discrepancy D7).
+
+`shared/config.json` in this repo is an example. `"_status": "EXAMPLE_UNAPPROVED"` means the wall matrix, zone cells, zone weights, priority weights, timeouts, and `port` are **not** official project data. `"port": "COM5"` is an example only.
+
+```jsonc
+{
+  "_status": "EXAMPLE_UNAPPROVED - replace with the team's real map",
+  "grid": {
+    "size": 6,                       // 5 or 6
+    "cell_cm": 25,                   // 30 for 5x5, 25 for 6x6
+    "walls": [[0,0,0,0,0,0], ...]    // size x size, 0 free / 1 wall
+  },
+  "zones": {
+    "electrical_room": {"cells": [[0,4],[0,5],[1,4],[1,5]], "weight": 10, "water_allowed": false},
+    "food_court":      {"cells": [[2,3],[2,4],[2,5],[3,3],[3,4],[3,5]], "weight": 6, "water_allowed": true},
+    "main_exit":       {"cells": [[5,2],[5,3]], "weight": 8, "water_allowed": true},
+    "default":         {"weight": 1, "water_allowed": true}      // cells in no named zone
+  },
+  "priority": {"_status": "EXAMPLE_UNAPPROVED", "w1": 3.0, "w2": 2.0, "w3": 1.0},
+  "navigation": {
+    "approach_when_water_forbidden": false,
+    "skip_water_forbidden_if_alternatives": false,
+    "min_fire_conf": 0.0
+  },
+  "controller": {
+    "settle_time_s": 0.5,
+    "robot_lost_grace_frames": 3,
+    "max_obstacle_replans": 3,
+    "tick_interval_s": 0.5
+  },
+  "bluetooth": {
+    "enabled": true,
+    "mock": true,
+    "port": "COM5",
+    "baudrate": 9600,
+    "timeout": 1,
+    "write_timeout": 1,
+    "ack_timeout_s": {"F": 6, "L": 4, "R": 4, "S": 2, "W": 2, "X": 2}
+  },
+  "vision": {"source": "mock", "scenario": "one_fire"},
+  "output": {
+    "state_path": "shared/state.json",
+    "mirror_path": "outputs/navigation_state.json"
+  }
+}
+```
+
+The on-disk file is plain JSON (no comments). Zone-to-cell mapping was not defined in either PDF; the cells above are an example pending team approval (discrepancy D6, open question Q1).
+
+### Loader rules
+
+Hard errors (`ConfigError`, clear key path in the message):
+
+- Root and each required section must be objects.
+- `grid.size` is 5 or 6. `grid.walls` is a square matrix of that size containing only integer `0` or `1` (`true`/`false` are rejected).
+- `grid.cell_cm` is a positive integer.
+- Every named zone has a numeric `weight`, a boolean `water_allowed`, and in-bounds `[row, col]` cells that are not walls and are not claimed by another zone.
+- `zones.default` has `weight` and `water_allowed` and must not list cells.
+- `priority.w1`, `w2`, `w3` are finite numbers.
+- Navigation flags are booleans. `min_fire_conf` is a finite number in `[0, 1]`.
+- Controller times are `>= 0`. `robot_lost_grace_frames` and `max_obstacle_replans` are integers `>= 0`.
+- `bluetooth.mock` and `bluetooth.enabled` are booleans. `port` is a non-empty string. Timeouts are `> 0`. `ack_timeout_s` includes `F`, `L`, `R`, `S`, `W`, and `X`.
+- `vision.source` is `"mock"` or `"detector"`. `vision.scenario` is a non-empty string.
+- `output.state_path` and `output.mirror_path` are non-empty strings.
+- `mock_bt`, when present, is a boolean.
+
+Warnings (not fatal; unknown keys are kept):
+
+- Unknown keys at the top level or inside a known section.
+- `bluetooth.baudrate` other than `9600`.
+- `cell_cm` other than 30 on a 5×5 grid or 25 on a 6×6 grid (example convention only).
+- Expected zone names `electrical_room`, `food_court`, or `main_exit` absent (the team owns zone names).
+- `mock_bt` used as an alias, or `mock_bt` disagreeing with `bluetooth.mock` (canonical key wins).

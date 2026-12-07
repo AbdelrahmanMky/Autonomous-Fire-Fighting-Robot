@@ -1,0 +1,77 @@
+{
+  "_status": "EXAMPLE_UNAPPROVED - replace with the team's real map",
+  "grid": {
+    "size": 6,
+    "cell_cm": 25,
+    "walls": [
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0]
+    ]
+  },
+  "zones": {
+    "electrical_room": {
+      "cells": [[0, 4], [0, 5], [1, 4], [1, 5]],
+      "weight": 10,
+      "water_allowed": false
+    },
+    "food_court": {
+      "cells": [[2, 3], [2, 4], [2, 5], [3, 3], [3, 4], [3, 5]],
+      "weight": 6,
+      "water_allowed": true
+    },
+    "main_exit": {
+      "cells": [[5, 2], [5, 3]],
+      "weight": 8,
+      "water_allowed": true
+    },
+    "default": {
+      "weight": 1,
+      "water_allowed": true
+    }
+  },
+  "priority": {
+    "_status": "EXAMPLE_UNAPPROVED",
+    "w1": 3.0,
+    "w2": 2.0,
+    "w3": 1.0
+  },
+  "navigation": {
+    "approach_when_water_forbidden": false,
+    "skip_water_forbidden_if_alternatives": false,
+    "min_fire_conf": 0.0
+  },
+  "controller": {
+    "settle_time_s": 0.5,
+    "robot_lost_grace_frames": 3,
+    "max_obstacle_replans": 3,
+    "tick_interval_s": 0.5
+  },
+  "bluetooth": {
+    "enabled": true,
+    "mock": true,
+    "port": "COM5",
+    "baudrate": 9600,
+    "timeout": 1,
+    "write_timeout": 1,
+    "ack_timeout_s": {
+      "F": 6,
+      "L": 4,
+      "R": 4,
+      "S": 2,
+      "W": 2,
+      "X": 2
+    }
+  },
+  "vision": {
+    "source": "mock",
+    "scenario": "one_fire"
+  },
+  "output": {
+    "state_path": "shared/state.json",
+    "mirror_path": "outputs/navigation_state.json"
+  }
+}

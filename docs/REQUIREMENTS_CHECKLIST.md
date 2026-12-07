@@ -1,0 +1,319 @@
+# Member 2 — Requirements Checklist
+
+**Project:** Autonomous Fire-Fighting Robot for Malls  
+**Subsystem:** Member 2 — Navigation, Priority & Bluetooth Controller  
+**Primary specs:** (1) Technical Documentation PDF, (2) Team Playbook PDF  
+**Conflict rule:** Where the two disagree, the **Playbook wins**. Every disagreement is logged (see Discrepancies and Open Questions below).  
+**Data rule:** Arena map, zone cells, zone weights, priority weights, and timeouts in config are **EXAMPLE – UNAPPROVED** until the team replaces them. Never invent official project data.
+
+**Source plan:** [`Member2_Cursor_Master_Plan.md`](../Member2_Cursor_Master_Plan.md)
+
+---
+
+## Status legend
+
+| Status | Meaning |
+|--------|---------|
+| **Not started** | No implementation or test yet |
+| **In progress** | Work started for the owning milestone |
+| **Done** | Acceptance met **and** a real `pytest -q` run was shown (never fabricate results) |
+| **Blocked on team** | Waiting on Members 1/3/4/5 or shared-config owners |
+| **Blocked on hardware** | Needs physical HC-05 / Arduino / robot; mock path may still be Done |
+
+Checkbox convention: `[ ]` = open, `[x]` = Done (or explicitly closed as blocked with a note).
+
+---
+
+## Current snapshot
+
+| Item | State |
+|------|--------|
+| Milestone | **M0 complete.** M1 has not started. |
+| Project directory | Scaffold, contracts, example config, loader, models, config tests. No planner, Bluetooth I/O, or controller yet. |
+| `pytest -q` | **29 passed in 0.18s** (2026-12-07, `.venv`, exit code 0). Output below. |
+| Physical robot / real BT | **Not verified.** This run used no hardware. |
+| This checklist approval | Approved, including the six extra test-matrix rows below. |
+
+### M0 `pytest -q` output
+
+Command: `.\.venv\Scripts\python.exe -m pytest -q`
+
+```
+.............................                                            [100%]
+29 passed in 0.18s
+```
+
+---
+
+## Requirements (R1–R22)
+
+| ID | Requirement | Source | Milestone | Acceptance note | Status |
+|----|-------------|--------|-----------|-----------------|--------|
+| R1 | Grid is 5×5 (30 cm cells) or 6×6 (25 cm cells), arena 150×150 cm | Tech p2, Playbook p1 | M1 | Grid supports both sizes; cell_cm matches size | [ ] Not started |
+| R2 | Coordinates `[row, col]`, `[0,0]` = top-left = North-West | Playbook Rule 1 | M1 | Documented + enforced in Grid helpers | [ ] Not started |
+| R3 | Headings `N/E/S/W` (N = up, E = right, S = down, W = left) | Playbook Rule 1 | M1 | Heading enum + rotation/step helpers | [ ] Not started |
+| R4 | Wall matrix `0 = free`, `1 = wall`; zones `electrical_room`, `food_court`, `main_exit` in `shared/config.json` | Playbook Rule 2 | M0 (schema), M1 (model) | Config schema + Grid/zone assignment | [ ] In progress — M0 schema and loader done (`EXAMPLE_UNAPPROVED`); Grid zone assignment is M1 |
+| R5 | Connected-components clustering of adjacent fire cells | Playbook M2 step 1 | M1 | 4-dir only; diagonals not merged; deterministic IDs | [ ] Not started |
+| R6 | `Priority = w1·Zone_Weight + w2·Fire_Size − w3·BFS_Distance`, pick highest | Tech p2, Playbook M2 step 2 | M2 | Deterministic tie-breaks; unreachable excluded | [ ] Not started |
+| R7 | Safe standoff = nearest free corridor cell adjacent to the fire; never enter flames | Playbook M2 step 3 | M2 | Path never contains fire/wall/OOB cells | [ ] Not started |
+| R8 | `water_allowed == false` → `action_state = "SAFETY_HOLD"`, never send `W` | Playbook M2 step 3 | M4 | Planner + controller + sender interlock | [ ] Not started |
+| R9 | BFS from robot cell to standoff; compare heading to next step → `F/L/R` | Playbook M2 step 4 | M2 (BFS), M3 (commands) | Shortest path + command translator incl. face-fire | [ ] Not started |
+| R10 | On arrival send `W` until fire clears, then `X` | Playbook M2 step 4 | M4 / M7 | ARRIVED → SPRAYING → COMPLETED with `X` | [ ] Not started |
+| R11 | `pyserial`, HC-05, 9600 baud, 1 ASCII byte per command, `mock=True` mode | Playbook M2 step 5 + Rule 3 | M0 (notes), M5 | Canonical key `bluetooth.mock`; real failure never falls back to mock | [ ] Not started |
+| R12 | Laptop→Arduino: `F L R S W X`. Arduino→Laptop: `K O B` | Playbook §4 | M0 (contract), M5 | Reject `W1`/`W0`; document in CONTRACTS | [ ] Not started |
+| R13 | `compute_decision(vision_state) -> dict` in `navigation/planner.py` | Playbook M2 | M4 | Pure function; no I/O; never raises | [ ] Not started |
+| R14 | Output JSON to M3: `action_state, selected_fire_zone, target_standoff_cell, path, next_command, water_allowed` (+ schema v1 extras) | Playbook M2 hand-off | M4 | Required keys always present (`null` not omission) | [ ] Not started |
+| R15 | Input from M1: `{status, fire_cells, robot}` shape | Playbook M1 hand-off | M4 | Defensive validation; bad cells → warnings | [ ] Not started |
+| R16 | Member 3 Simulation Mode can call `compute_decision()` step-by-step | Playbook M3 step 2 | M7 | Planner stays importable and pure | [ ] Not started |
+| R17 | Dashboard reads live state from `main.py` via shared `state.json` (or API) | Playbook M3 step 1 | M0 (path), M7 | Default `shared/state.json`; mirror `outputs/navigation_state.json`; atomic write | [ ] Not started |
+| R18 | Dashboard shows a command log | Playbook M3 step 1 | M7 | `command_log` in state output | [ ] Not started |
+| R19 | Test alone with fake vision JSONs: 1 fire, 2 fires/zone weights, electrical room, blocked corridor | Playbook M2 test | M4 (unit), M8 (E2E) | Scenarios in §7 yield documented decisions | [ ] Not started |
+| R20 | Integration: `main.py` with `mock_bt=True`; then real COM, `mock_bt=False` | Playbook §5 | M7 (CLI), M8 (E2E) | CLI flags; mock closed-loop verified; real BT config-only | [ ] Not started |
+| R21 | Arduino keeps ultrasonic stop (`O`) and flame (`B`) independent of the laptop | Playbook M4, Tech p2 | M5 | Contract + mock behavior; laptop does not replace local safety | [ ] Not started |
+| R22 | Do not retrain CNN, no second camera — out of scope for M2 | Tech p2 | M4 / M9 | Scope stated in README; no vision training code | [ ] Not started |
+
+---
+
+## Spec discrepancies (D1–D7)
+
+Decisions are stated in the master plan. Until they are written into README / CONTRACTS / code, they remain open documentation tasks.
+
+| ID | Discrepancy | Decision (Member 2 default) | Status |
+|----|-------------|----------------------------|--------|
+| D1 | Tech: pump `W1`/`W0`; Playbook: `W`/`X` | Use **W/X** only; reject `W1`/`W0` | [x] Done — documented in `docs/CONTRACTS.md` and `README.md`. Sender enforcement is still S9 (M5). |
+| D2 | Playbook path `navigation/bt_sender.py` vs `bluetooth/` | Real code in `bluetooth/bt_sender.py`; thin re-export shim at Playbook path | [ ] Not started — shim is M5 |
+| D3 | Playbook `shared/state.json` vs `outputs/navigation_state.json` | Configurable `output.state_path`; default `shared/state.json`; also mirror to `outputs/navigation_state.json` | [ ] In progress — paths are in the example config and CONTRACTS. Member 3 still has to say which file they read (Q3). |
+| D4 | Playbook `mock_bt=True` vs `bluetooth.mock` | Canonical `bluetooth.mock`; also accept top-level `mock_bt` (warn if both disagree) | [x] Done — loader implements the alias; disagreement keeps `bluetooth.mock` and logs a warning. Covered by tests. |
+| D5 | Mock “prints commands” vs mock Arduino with `K`/`O`/`B` | Do both: echo to log **and** simulated Arduino replies | [ ] Not started |
+| D6 | Zone→cell mapping never defined in either PDF | Define `zones` in config; **flag for team approval** | [ ] Not started — Blocked on team (approval) |
+| D7 | Playbook: `shared/config.json` is team-owned | M2 only **adds** namespaces (`bluetooth`, `priority`, `navigation`, `controller`, `output`); never rename `grid`/`zones` without agreement | [ ] Blocked on team — loader keeps unknown keys and does not rename `grid`/`zones`; ownership is still the team's |
+
+---
+
+## Safety invariants (Section 6)
+
+Each invariant must be enforced in code **and** covered by at least one test.
+
+| # | Invariant | Status |
+|---|-----------|--------|
+| S1 | Robot path never contains a fire cell, wall cell, or out-of-bounds cell | [ ] Not started |
+| S2 | `W` is never sent when `water_allowed == false` (planner **and** controller **and** sender) | [ ] Open until M7 — do not tick at M4 or M5; planner, controller, and sender must all exist |
+| S3 | `W` is never sent before arrival at the standoff **and** facing the fire | [ ] Not started |
+| S4 | `X` is sent whenever spraying stops for **any** reason (fire cleared, comm error, obstacle, safety hold, shutdown) | [ ] Not started |
+| S5 | No movement command is sent while a previous movement is un-acked (except `S`) | [ ] Not started |
+| S6 | A timeout never triggers an automatic movement retry | [ ] Not started |
+| S7 | Unknown/invalid robot pose → no movement | [ ] Not started |
+| S8 | Real BT failure → explicit error, never silent mock fallback | [ ] Not started |
+| S9 | `W1`/`W0` or any non-protocol string is rejected | [ ] Not started |
+| S10 | On `O`: no further movement until replanned from fresh vision | [ ] Not started |
+| S11 | `main.py` always disconnects BT and sends `X`/`S` in `finally` on exit/Ctrl-C | [ ] Not started |
+
+---
+
+## Milestone gates (M0–M9)
+
+Execute **one milestone at a time**. After each: run `pytest -q`, paste real output, tick items here, and stop for review.
+
+### M0 — Scaffold & contracts
+
+| Acceptance | Status |
+|------------|--------|
+| Scaffold dirs, `.cursor/rules/member2.mdc`, docs stubs as planned for M0 | [x] Done |
+| `docs/REQUIREMENTS_CHECKLIST.md` exists (this file) | [x] Done — approved |
+| `docs/CONTRACTS.md`, `docs/OPEN_QUESTIONS.md` | [x] Done |
+| `shared/config.json` (EXAMPLE_UNAPPROVED), `config_loader.py`, `models.py` | [x] Done |
+| `pytest.ini`, `.gitignore`, venv instructions | [x] Done — venv steps are in `README.md` (full README remains M9) |
+| `pytest -q` runs (even with 0 tests) | [x] Done — 29 passed in 0.18s |
+| Config loads & validates; bad config raises clear errors | [x] Done — `ConfigError` names the key path |
+
+### M1 — Grid & clustering
+
+| Acceptance | Status |
+|------------|--------|
+| `navigation/grid.py`, `navigation/clustering.py` + tests | [ ] Not started |
+| 4-dir adjacency verified; diagonals **not** merged | [ ] Not started |
+| Zone assignment; 5×5 and 6×6 | [ ] Not started |
+| Deterministic cluster IDs | [ ] Not started |
+
+### M2 — Pathfinding, standoff, priority
+
+| Acceptance | Status |
+|------------|--------|
+| `pathfinding.py`, standoff selection, `priority.py` + tests | [ ] Not started |
+| Shortest path proven on hand-made grids | [ ] Not started |
+| Walls/fire avoided; unreachable returns clean result | [ ] Not started |
+| Tie-breaks deterministic (same input 100× → same output) | [ ] Not started |
+
+### M3 — Command translator
+
+| Acceptance | Status |
+|------------|--------|
+| `command_translator.py` + tests | [ ] Not started |
+| All 4 headings × 4 directions | [ ] Not started |
+| 180° = `R,R`; heading updated | [ ] Not started |
+| Final face-the-fire turn; straight lines = only `F` | [ ] Not started |
+
+### M4 — Planner (`compute_decision`)
+
+| Acceptance | Status |
+|------------|--------|
+| `planner.py::compute_decision` + validation + output schema + tests | [ ] Not started |
+| Every scenario in plan §7 yields the documented decision | [ ] Not started |
+| Pure (no I/O); never raises | [ ] Not started |
+| Schema keys always present | [ ] Not started |
+| Electrical room → `SAFETY_HOLD` with no `W` | [ ] Not started |
+
+### M5 — Bluetooth layer
+
+| Acceptance | Status |
+|------------|--------|
+| `transport.py`, `bt_sender.py`, `mock_arduino.py` + tests | [ ] Not started |
+| Command validation; K/O/B parsing incl. coalesced `KB` | [ ] Not started |
+| Timeout → TIMEOUT; no retry | [ ] Not started |
+| Disconnect handling; real-mode failure raises (no mock fallback) | [ ] Not started |
+| Real-mode path tested with fake `serial.Serial` (monkeypatch) — no hardware | [ ] Not started |
+
+### M6 — Simulation world & mock vision
+
+| Acceptance | Status |
+|------------|--------|
+| `world.py`, `mock_vision.py`, `scenarios.py` + tests | [ ] Not started |
+| World applies F/L/R correctly | [ ] Not started |
+| Walls → `O`; fire ahead → `B` | [ ] Not started |
+| Vision reflects new pose | [ ] Not started |
+
+### M7 — Controller & `main.py`
+
+| Acceptance | Status |
+|------------|--------|
+| `state_machine.py`, `main.py` + tests | [ ] Not started |
+| All transitions in plan §5 | [ ] Not started |
+| Pump interlock | [ ] Not started |
+| Atomic JSON state write | [ ] Not started |
+| CLI: `--scenario`, `--config`, `--mock-bt`/`--real-bt`, `--max-ticks`, `--once` | [ ] Not started |
+| Clean shutdown (`finally`: disconnect, `X`/`S`) | [ ] Not started |
+
+### M8 — Integration tests
+
+| Acceptance | Status |
+|------------|--------|
+| `test_integration.py` end-to-end | [ ] Not started |
+| Full run per scenario: vision → plan → commands → mock ack → pose update → spray → `X` → COMPLETED | [ ] Not started |
+| Fault-injected runs (timeout, obstacle, disconnect) end in the right safe state | [ ] Not started |
+
+### M9 — Docs & hand-off
+
+| Acceptance | Status |
+|------------|--------|
+| `README.md`, `ARDUINO_CONTRACT.md`, `HC05_WINDOWS_PAIRING.md` | [ ] Not started |
+| Final checklist pass; integration hand-off notes | [ ] Not started |
+| Every checklist item ticked or explicitly “blocked on hardware/team” | [ ] Not started |
+| README run commands actually executed and verified | [ ] Not started |
+
+---
+
+## Test matrix (must exist by M8)
+
+| Test topic | Status |
+|------------|--------|
+| Clustering | [ ] Not started |
+| Multi-fire priority | [ ] Not started |
+| BFS shortest path | [ ] Not started |
+| Blocked corridors | [ ] Not started |
+| Standoff selection | [ ] Not started |
+| Electrical-room safety | [ ] Not started |
+| 4 headings | [ ] Not started |
+| 180° turns | [ ] Not started |
+| Invalid input | [ ] Not started |
+| Missing robot | [ ] Not started |
+| Mock BT transmission | [ ] Not started |
+| `K` ack | [ ] Not started |
+| `O` response | [ ] Not started |
+| `B` recording | [ ] Not started |
+| Timeout | [ ] Not started |
+| Pump interlock | [ ] Not started |
+| Full E2E | [ ] Not started |
+| Determinism | [ ] Not started |
+| Config validation | [x] Done — M0 `tests/test_config_loader.py` (29 passed) |
+| Atomic state write | [ ] Not started |
+| `W1`/`W0` rejected | [ ] Not started — `Command.parse` rejects them; sender-level rejection is still M5 / S9 |
+| 5×5 and 6×6 | [ ] Not started — loader accepts both sizes; Grid behavior is M1 |
+| Fire on robot cell | [ ] Not started |
+| Fire on wall | [ ] Not started |
+| `ARRIVED` only when at standoff AND facing fire | [ ] Not started |
+| `SAFE` / `SMOKE` status → no dispatch | [ ] Not started |
+| `robot_lost_grace_frames` behavior | [ ] Not started |
+| `max_obstacle_replans` limit | [ ] Not started |
+| `POSE_MISMATCH` warning when observed pose ≠ expected | [ ] Not started |
+| Sender-level rejection of `W` when interlock is violated | [ ] Not started |
+
+---
+
+## Open questions (Q1–Q13)
+
+Defaults below are what Member 2 will implement until the team answers. Status = unanswered by the team (do not silently treat defaults as final team decisions).
+
+### For all / Member 3 (shared config owners)
+
+| ID | Question | Member 2 default | Status |
+|----|----------|------------------|--------|
+| Q1 | Who owns the real wall matrix and zone→cell mapping? | Example map, labeled unapproved | [ ] Unanswered by team |
+| Q2 | If highest-priority fire is electrical (no water), hold forever or fight next water-allowed fire? | Spec-literal `SAFETY_HOLD`; config flags exist to change | [ ] Unanswered by team |
+| Q3 | Dashboard reads `shared/state.json` or an API? Extra fields beyond schema v1? | JSON file, schema v1 | [ ] Unanswered by team |
+| Q4 | Real priority weights and zone weights? | Example, unapproved | [ ] Unanswered by team |
+
+### For Member 1
+
+| ID | Question | Member 2 default | Status |
+|----|----------|------------------|--------|
+| Q5 | Does `robot` always exist (`detected:false`) or can the key be absent? Latency? Missing `heading` when `detected:true`? | Defensive validation | [ ] Unanswered by team |
+| Q6 | Is fire `conf` already thresholded after temporal voting? | `min_fire_conf = 0` | [ ] Unanswered by team |
+| Q7 | Can `get_vision_state` also accept `frame=None` for testing? | Provider takes optional frame | [ ] Unanswered by team |
+
+### For Member 4 (Arduino)
+
+| ID | Question | Member 2 default | Status |
+|----|----------|------------------|--------|
+| Q8 | Does Arduino reply `K` after `S`/`W`/`X`, or only after `F`/`L`/`R`? | `K` after every command; sender configurable | [ ] Unanswered by team |
+| Q9 | When `O` fires mid-`F`, is robot guaranteed stopped, and is a `K` also sent? | `O` only, no `K` | [ ] Unanswered by team |
+| Q10 | IR flame confirm before honoring `W`? Auto-stop pump when flame disappears? Pump watchdog? | Laptop still sends `X`; no assumption about auto-stop | [ ] Unanswered by team |
+| Q11 | Is `B` sent once or continuously while flame is visible? | Handle repeats idempotently | [ ] Unanswered by team |
+| Q12 | Turn/forward durations (realistic ack timeouts)? | Example timeouts in config | [ ] Unanswered by team |
+
+### For Member 5
+
+| ID | Question | Member 2 default | Status |
+|----|----------|------------------|--------|
+| Q13 | Initial facing / ArUco “front” / nozzle on forward axis? | Heading = nozzle direction | [ ] Unanswered by team |
+
+---
+
+## Definition of Done (Section 12)
+
+| Criterion | Status |
+|-----------|--------|
+| All milestones M0–M9 complete | [ ] Not started |
+| `pytest -q` fully green with **real** output shown | [ ] Not started |
+| `python main.py --scenario one_fire --mock-bt` runs closed-loop to `COMPLETED` and writes a valid state file | [ ] Not started |
+| Every safety invariant (S1–S11) has at least one test | [ ] Not started |
+| No hardware needed for any test | [ ] Not started |
+| Open questions documented; every assumption labeled | [ ] In progress — `docs/OPEN_QUESTIONS.md` written in M0; Q1–Q13 still unanswered by the team |
+| README accurate: nothing claimed that wasn’t run | [ ] Not started |
+| Physical robot **not** claimed to work | [x] Policy in force (no hardware verification claimed) |
+
+---
+
+## Agent ground rules (reminder)
+
+1. Work milestone by milestone — never the whole project in one shot.  
+2. After every milestone: `pytest -q` with real output; fix failures; never delete/weaken tests to pass.  
+3. Pure Python 3.10+, stdlib + `pyserial` at runtime; `pytest` for dev; type hints; dataclasses/Enum; `logging` not bare `print` (mock-BT echo via logger/handler).  
+4. Never invent official project data.  
+5. Simulated vs real hardware modules stay separate; production imports simulation only via explicit injection in `main.py`.  
+6. Never claim the physical robot works.  
+7. Safety invariants enforced in code **and** tests.  
+8. Every public function gets a docstring (inputs, outputs, failure behavior).
+
+---
+
+*M0 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M1** only.*

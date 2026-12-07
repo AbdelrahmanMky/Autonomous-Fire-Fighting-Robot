@@ -1,0 +1,34 @@
+---
+description: Member 2 ground rules and safety invariants for navigation, priority, and Bluetooth
+alwaysApply: true
+---
+
+# Member 2 — Navigation & Bluetooth
+
+Subsystem of the Autonomous Fire-Fighting Robot for Malls. Work from `Member2_Cursor_Master_Plan.md`. Playbook wins over the technical PDF; log every disagreement in `docs/OPEN_QUESTIONS.md`.
+
+## Ground rules
+
+- One milestone at a time. Never write the whole project in one shot.
+- After each milestone run `pytest -q` and show the real output. Fix real failures. Never delete or weaken a test to make it pass.
+- Python 3.10+, standard library + `pyserial` at runtime. `pytest` for dev. Type hints. `dataclasses` / `Enum` for models. `logging`, not bare `print` (mock Bluetooth echo goes through a logger).
+- Never invent official project data. Map, zone cells, zone weights, priority weights, and timeouts stay `EXAMPLE_UNAPPROVED` until the team replaces them.
+- Simulation modules are not imported by production paths except by explicit injection in `main.py`.
+- Never claim the physical robot works. Only mock tests are verified.
+- Every public function documents inputs, outputs, and failure behavior.
+
+## Safety invariants
+
+1. Paths never include a fire cell, a wall, or an out-of-bounds cell.
+2. Never send `W` when `water_allowed` is false (planner, controller, and sender).
+3. Never send `W` before the robot is at the standoff and facing the fire.
+4. Send `X` whenever spraying stops for any reason.
+5. Do not send a movement command while a previous movement is unacked, except `S`.
+6. A timeout never triggers an automatic movement retry.
+7. Unknown or invalid pose: no movement.
+8. Real Bluetooth failure is an explicit error, never a silent mock fallback.
+9. Reject `W1`/`W0` and any non-protocol string.
+10. On `O`, no further movement until a replan from fresh vision.
+11. `main.py` disconnects Bluetooth and sends `X`/`S` in `finally` on exit or Ctrl-C.
+
+`S2` (no `W` when water is forbidden) stays open on the checklist until M7, when planner, controller, and sender all exist.
