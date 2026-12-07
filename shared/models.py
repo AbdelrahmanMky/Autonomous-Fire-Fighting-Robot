@@ -141,11 +141,13 @@ class InboundCode(str, Enum):
 
 
 class AckResult(str, Enum):
-    """Outcome of waiting for a command ack. Normal outcomes, not exceptions."""
+    """Inbound event / outcome of waiting for a Bluetooth command ack."""
 
     K = "K"
     O = "O"
+    B = "B"
     TIMEOUT = "TIMEOUT"
+    DISCONNECTED = "DISCONNECTED"
 
 
 @dataclass(frozen=True, order=True)

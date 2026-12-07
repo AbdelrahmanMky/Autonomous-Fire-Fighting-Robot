@@ -28,21 +28,21 @@ Checkbox convention: `[ ]` = open, `[x]` = Done (or explicitly closed as blocked
 
 | Item | State |
 |------|--------|
-| Milestone | **M4 complete** (M0–M4 done). M5 has not started. |
-| Project directory | Scaffold, contracts, example config, loader, models, complete pure `navigation/` planner stack (`grid.py`, `clustering.py`, `pathfinding.py`, `priority.py`, `command_translator.py`, `planner.py`), and M0–M4 unit/property/fuzz tests. No Bluetooth I/O, simulation world, or controller yet. |
-| `pytest -q` | **170 passed in 1.73s** (2026-12-07, `.venv`, exit code 0). Output below. |
+| Milestone | **M5 complete** (M0–M5 done). M6 has not started. |
+| Project directory | Scaffold, contracts, example config, loader, models, pure `navigation/` planner stack, `bluetooth/` transport + sender + mock Arduino + `navigation/bt_sender.py` shim, and M0–M5 unit/property/fuzz tests. No simulation world or controller yet. |
+| `pytest -q` | **183 passed in 1.88s** (2026-12-07, `.venv`, exit code 0). Output below. |
 | Physical robot / real BT | **Not verified.** This run used no hardware. |
 | This checklist approval | Approved, including the six extra test-matrix rows below. |
 
-### M4 `pytest -q` output
+### M5 `pytest -q` output
 
 Command: `.\.venv\Scripts\python.exe -m pytest -q`
 
 ```
-........................................................................ [ 42%]
-........................................................................ [ 84%]
-..........................                                               [100%]
-170 passed in 1.73s
+........................................................................ [ 39%]
+........................................................................ [ 78%]
+.......................................                                  [100%]
+183 passed in 1.88s
 ```
 
 ---
@@ -61,8 +61,8 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q`
 | R8 | `water_allowed == false` → `action_state = "SAFETY_HOLD"`, never send `W` | Playbook M2 step 3 | M4 | Planner + controller + sender interlock | [x] Done (planner level) — `compute_decision` enforces `SAFETY_HOLD` and never outputs `W`; S2 stays open until M7 when controller & sender interlocks also exist |
 | R9 | BFS from robot cell to standoff; compare heading to next step → `F/L/R` | Playbook M2 step 4 | M2 (BFS), M3 (commands) | Shortest path + command translator incl. face-fire | [x] Done — M2 BFS (`navigation/pathfinding.py`) + M3 `F/L/R` & face-fire translator (`navigation/command_translator.py`) |
 | R10 | On arrival send `W` until fire clears, then `X` | Playbook M2 step 4 | M4 / M7 | ARRIVED → SPRAYING → COMPLETED with `X` | [ ] In progress — planner `ARRIVED` (`"W"`) → `SPRAYING` → `COMPLETED` (`"X"`) verified in M4; M7 controller state machine still pending |
-| R11 | `pyserial`, HC-05, 9600 baud, 1 ASCII byte per command, `mock=True` mode | Playbook M2 step 5 + Rule 3 | M0 (notes), M5 | Canonical key `bluetooth.mock`; real failure never falls back to mock | [ ] Not started |
-| R12 | Laptop→Arduino: `F L R S W X`. Arduino→Laptop: `K O B` | Playbook §4 | M0 (contract), M5 | Reject `W1`/`W0`; document in CONTRACTS | [ ] Not started |
+| R11 | `pyserial`, HC-05, 9600 baud, 1 ASCII byte per command, `mock=True` mode | Playbook M2 step 5 + Rule 3 | M0 (notes), M5 | Canonical key `bluetooth.mock`; real failure never falls back to mock | [x] Done — `bluetooth/transport.py` & `bluetooth/bt_sender.py` (lazy `pyserial`, 9600 baud, 1 ASCII byte, no mock fallback; physical HC-05 not verified) |
+| R12 | Laptop→Arduino: `F L R S W X`. Arduino→Laptop: `K O B` | Playbook §4 | M0 (contract), M5 | Reject `W1`/`W0`; document in CONTRACTS | [x] Done — enforced in `BluetoothSender` & tested in `tests/test_bluetooth.py` |
 | R13 | `compute_decision(vision_state) -> dict` in `navigation/planner.py` | Playbook M2 | M4 | Pure function; no I/O; never raises | [x] Done — `navigation/planner.py` (re-exported in `navigation/__init__.py`); pure, no I/O, 250-input fuzz tested |
 | R14 | Output JSON to M3: `action_state, selected_fire_zone, target_standoff_cell, path, next_command, water_allowed` (+ schema v1 extras) | Playbook M2 hand-off | M4 | Required keys always present (`null` not omission) | [x] Done — all `DECISION_KEYS` always present and strict-JSON serializable |
 | R15 | Input from M1: `{status, fire_cells, robot}` shape | Playbook M1 hand-off | M4 | Defensive validation; bad cells → warnings | [x] Done — structural errors → `INVALID_INPUT`; bad fire cells dropped with `warnings` |
@@ -71,7 +71,7 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q`
 | R18 | Dashboard shows a command log | Playbook M3 step 1 | M7 | `command_log` in state output | [ ] Not started |
 | R19 | Test alone with fake vision JSONs: 1 fire, 2 fires/zone weights, electrical room, blocked corridor | Playbook M2 test | M4 (unit), M8 (E2E) | Scenarios in §7 yield documented decisions | [x] Done (unit level) — verified in M4 `tests/test_planner.py`; M8 closed-loop E2E still pending |
 | R20 | Integration: `main.py` with `mock_bt=True`; then real COM, `mock_bt=False` | Playbook §5 | M7 (CLI), M8 (E2E) | CLI flags; mock closed-loop verified; real BT config-only | [ ] Not started |
-| R21 | Arduino keeps ultrasonic stop (`O`) and flame (`B`) independent of the laptop | Playbook M4, Tech p2 | M5 | Contract + mock behavior; laptop does not replace local safety | [ ] Not started |
+| R21 | Arduino keeps ultrasonic stop (`O`) and flame (`B`) independent of the laptop | Playbook M4, Tech p2 | M5 | Contract + mock behavior; laptop does not replace local safety | [ ] In progress — mock behavior covered (`tests/test_bluetooth.py`), firmware contract pending M9 (`docs/ARDUINO_CONTRACT.md`) |
 | R22 | Do not retrain CNN, no second camera — out of scope for M2 | Tech p2 | M4 / M9 | Scope stated in README; no vision training code | [ ] Not started |
 
 ---
@@ -82,11 +82,11 @@ Decisions are stated in the master plan. Until they are written into README / CO
 
 | ID | Discrepancy | Decision (Member 2 default) | Status |
 |----|-------------|----------------------------|--------|
-| D1 | Tech: pump `W1`/`W0`; Playbook: `W`/`X` | Use **W/X** only; reject `W1`/`W0` | [x] Done — documented in `docs/CONTRACTS.md` and `README.md`. Sender enforcement is still S9 (M5). |
-| D2 | Playbook path `navigation/bt_sender.py` vs `bluetooth/` | Real code in `bluetooth/bt_sender.py`; thin re-export shim at Playbook path | [ ] Not started — shim is M5 |
+| D1 | Tech: pump `W1`/`W0`; Playbook: `W`/`X` | Use **W/X** only; reject `W1`/`W0` | [x] Done — documented in `docs/CONTRACTS.md` and `README.md`, and enforced at sender level (`InvalidCommandError`, S9). |
+| D2 | Playbook path `navigation/bt_sender.py` vs `bluetooth/` | Real code in `bluetooth/bt_sender.py`; thin re-export shim at Playbook path | [x] Done — shim in `navigation/bt_sender.py` verified to expose identical objects (`tests/test_bluetooth.py`). |
 | D3 | Playbook `shared/state.json` vs `outputs/navigation_state.json` | Configurable `output.state_path`; default `shared/state.json`; also mirror to `outputs/navigation_state.json` | [ ] In progress — paths are in the example config and CONTRACTS. Member 3 still has to say which file they read (Q3). |
 | D4 | Playbook `mock_bt=True` vs `bluetooth.mock` | Canonical `bluetooth.mock`; also accept top-level `mock_bt` (warn if both disagree) | [x] Done — loader implements the alias; disagreement keeps `bluetooth.mock` and logs a warning. Covered by tests. |
-| D5 | Mock “prints commands” vs mock Arduino with `K`/`O`/`B` | Do both: echo to log **and** simulated Arduino replies | [ ] Not started |
+| D5 | Mock “prints commands” vs mock Arduino with `K`/`O`/`B` | Do both: echo to log **and** simulated Arduino replies | [x] Done — `MockArduinoTransport` echoes commands to `fire_robot.bluetooth` logger and replies with simulated `K`/`O`/`B`. |
 | D6 | Zone→cell mapping never defined in either PDF | Define `zones` in config; **flag for team approval** | [ ] Not started — Blocked on team (approval) |
 | D7 | Playbook: `shared/config.json` is team-owned | M2 only **adds** namespaces (`bluetooth`, `priority`, `navigation`, `controller`, `output`); never rename `grid`/`zones` without agreement | [ ] Blocked on team — loader keeps unknown keys and does not rename `grid`/`zones`; ownership is still the team's |
 
@@ -99,14 +99,14 @@ Each invariant must be enforced in code **and** covered by at least one test.
 | # | Invariant | Status |
 |---|-----------|--------|
 | S1 | Robot path never contains a fire cell, wall cell, or out-of-bounds cell | [x] Done — enforced in `bfs_path` / `select_target` and verified across walled scenarios in `tests/test_bfs.py` & `tests/test_priority.py` |
-| S2 | `W` is never sent when `water_allowed == false` (planner **and** controller **and** sender) | [ ] Open until M7 — planner-level verified in M4 (`tests/test_planner.py`); stays open until M7 when planner, controller, and sender all exist |
-| S3 | `W` is never sent before arrival at the standoff **and** facing the fire | [ ] In progress — planner only suggests `W` at standoff AND facing fire (M4); M7 controller interlock still pending |
-| S4 | `X` is sent whenever spraying stops for **any** reason (fire cleared, comm error, obstacle, safety hold, shutdown) | [ ] Not started |
-| S5 | No movement command is sent while a previous movement is un-acked (except `S`) | [ ] Not started |
-| S6 | A timeout never triggers an automatic movement retry | [ ] Not started |
+| S2 | `W` is never sent when `water_allowed == false` (planner **and** controller **and** sender) | [ ] Open until M7 — planner-level (M4) and sender-level (M5) verified; stays open until M7 when controller interlock also exists |
+| S3 | `W` is never sent before arrival at the standoff **and** facing the fire | [ ] In progress — planner only suggests `W` at standoff AND facing fire (M4), and sender blocks `W` unless `pump_permitted` (M5); M7 controller interlock still pending |
+| S4 | `X` is sent whenever spraying stops for **any** reason (fire cleared, comm error, obstacle, safety hold, shutdown) | [ ] In progress — planner emits `X` on fire cleared, `SAFETY_HOLD`, and `PLANNING_ERROR` when `pump_on` (M4), and sender always permits `X` (M5); M7 controller transitions & shutdown still pending |
+| S5 | No movement command is sent while a previous movement is un-acked (except `S`) | [x] Done (sender level) — `AckPendingError` blocks all non-`S` commands while awaiting ack (`tests/test_bluetooth.py`); M7 controller loop still pending |
+| S6 | A timeout never triggers an automatic movement retry | [x] Done — `wait_for_ack` returns `TIMEOUT`, sets `uncertain=True` without resending, and `UncertainStateError` blocks `F/L/R` until `clear_uncertain()` |
 | S7 | Unknown/invalid robot pose → no movement | [x] Done (planner level) — `compute_decision` never emits `F/L/R` on missing/invalid pose (`S` only if `context.moving`, else `None`); M7 grace-frame controller check still pending |
-| S8 | Real BT failure → explicit error, never silent mock fallback | [ ] Not started |
-| S9 | `W1`/`W0` or any non-protocol string is rejected | [ ] Not started |
+| S8 | Real BT failure → explicit error, never silent mock fallback | [x] Done — `BluetoothConnectionError` raised on real open/I/O failure or `enabled=false`; `MockArduinoTransport` is never instantiated (`tests/test_bluetooth.py`) |
+| S9 | `W1`/`W0` or any non-protocol string is rejected | [x] Done — `InvalidCommandError` rejects `W1`, `W0`, lowercase, multi-char, `bytes`, `None`, and ints with zero bytes written |
 | S10 | On `O`: no further movement until replanned from fresh vision | [ ] Not started |
 | S11 | `main.py` always disconnects BT and sends `X`/`S` in `finally` on exit/Ctrl-C | [ ] Not started |
 
@@ -169,11 +169,11 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 
 | Acceptance | Status |
 |------------|--------|
-| `transport.py`, `bt_sender.py`, `mock_arduino.py` + tests | [ ] Not started |
-| Command validation; K/O/B parsing incl. coalesced `KB` | [ ] Not started |
-| Timeout → TIMEOUT; no retry | [ ] Not started |
-| Disconnect handling; real-mode failure raises (no mock fallback) | [ ] Not started |
-| Real-mode path tested with fake `serial.Serial` (monkeypatch) — no hardware | [ ] Not started |
+| `transport.py`, `bt_sender.py`, `mock_arduino.py` + tests | [x] Done — `bluetooth/` + `navigation/bt_sender.py` shim + `tests/test_bluetooth.py` |
+| Command validation; K/O/B parsing incl. coalesced `KB` | [x] Done — incl. `O` beating `K`, async `B` preservation, duplicate `K`, and garbage byte filtering |
+| Timeout → TIMEOUT; no retry | [x] Done — `FakeClock` verified; `uncertain=True` blocks `F/L/R` until `clear_uncertain()` |
+| Disconnect handling; real-mode failure raises (no mock fallback) | [x] Done — `DISCONNECTED` / `BluetoothConnectionError` verified; zero mock fallback |
+| Real-mode path tested with fake `serial.Serial` (monkeypatch) — no hardware | [x] Done — constructor args, `reset_input_buffer`, `b"F"` write, partial-write failure, and idempotent `close` verified |
 
 ### M6 — Simulation world & mock vision
 
@@ -228,17 +228,17 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 | 180° turns | [x] Done — M3 `tests/test_command_translator.py` |
 | Invalid input | [x] Done — M4 `tests/test_planner.py` (incl. 250-case fuzz suite) |
 | Missing robot | [x] Done — M4 `tests/test_planner.py` (`detected=false` and `robot` key absent) |
-| Mock BT transmission | [ ] Not started |
-| `K` ack | [ ] Not started |
-| `O` response | [ ] Not started |
-| `B` recording | [ ] Not started |
-| Timeout | [ ] Not started |
-| Pump interlock | [ ] Not started |
+| Mock BT transmission | [x] Done — M5 `tests/test_bluetooth.py` |
+| `K` ack | [x] Done — M5 `tests/test_bluetooth.py` |
+| `O` response | [x] Done — M5 `tests/test_bluetooth.py` |
+| `B` recording | [x] Done — M5 `tests/test_bluetooth.py` |
+| Timeout | [x] Done — M5 `tests/test_bluetooth.py` |
+| Pump interlock | [ ] In progress — M5 sender-level `PumpInterlockError` verified; M7 controller `may_send` interlock still pending |
 | Full E2E | [ ] Not started |
 | Determinism | [x] Done — 100× determinism verified across clustering (`test_clustering.py`), BFS (`test_bfs.py`), and priority (`test_priority.py`) |
 | Config validation | [x] Done — M0 `tests/test_config_loader.py` & `tests/test_models.py` |
 | Atomic state write | [ ] Not started |
-| `W1`/`W0` rejected | [ ] Not started — `Command.parse` rejects them; sender-level rejection is still M5 / S9 |
+| `W1`/`W0` rejected | [x] Done — M0 `Command.parse` & M5 sender `InvalidCommandError` (`tests/test_bluetooth.py`) |
 | 5×5 and 6×6 | [x] Done — M0 loader + M1–M4 grid, clustering, BFS, priority, translator, and planner tests |
 | Fire on robot cell | [x] Done — M4 `tests/test_planner.py` (`SAFETY_HOLD` + `"S"` + `ROBOT_IN_FIRE_CELL`) |
 | Fire on wall | [x] Done — M1 `tests/test_clustering.py` & M4 `tests/test_planner.py` |
@@ -247,7 +247,7 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 | `robot_lost_grace_frames` behavior | [ ] Not started |
 | `max_obstacle_replans` limit | [ ] Not started |
 | `POSE_MISMATCH` warning when observed pose ≠ expected | [ ] Not started |
-| Sender-level rejection of `W` when interlock is violated | [ ] Not started |
+| Sender-level rejection of `W` when interlock is violated | [x] Done — M5 `tests/test_bluetooth.py` (`PumpInterlockError`) |
 
 ---
 
@@ -319,4 +319,4 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 
 ---
 
-*M4 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M5** only.*
+*M5 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M6** only.*
