@@ -12,7 +12,11 @@ Rules enforced in this module (Master Plan §3.3 & §3.7):
 - Reaching a standoff cell is not sufficient on its own: when ``fire_target`` is
   provided, the translator appends any turn(s) required at ``path[-1]`` so the
   nozzle faces an orthogonally adjacent fire cell before ``W`` can be considered.
-- Pure module: no serial I/O, no file I/O, no global state.
+  Tie-break among multiple adjacent fire cells: fewest turns, then smallest
+  ``(row, col)`` of the fire cell.
+- When ``grid`` is supplied, every cell in ``path`` is verified to be in bounds
+  and free (not a wall) in addition to 4-adjacency checks.
+- Pure module: no serial I/O, no file I/O, no global state, inputs never mutated.
 """
 
 from __future__ import annotations
@@ -33,6 +37,17 @@ from navigation.grid import (
 from shared.models import Cell, Command, FireCluster, Heading
 
 FireTargetInput: TypeAlias = CellLike | FireCluster | Iterable[CellLike]
+
+
+class TranslationError(ValueError):
+    """Raised when a path, heading, command, or fire target fails validation.
+
+    Subclasses ``ValueError`` so callers catching ``TranslationError`` intercept
+    all domain/validation errors (empty path, wall or out-of-bounds cell when
+    ``grid`` is given, diagonal step, multi-cell jump, repeated consecutive cell,
+    invalid heading, invalid command, or non-adjacent ``fire_target``).
+    """
+
 
 _HEADING_ORDER: tuple[Heading, Heading, Heading, Heading] = (
     Heading.N,
@@ -137,10 +152,11 @@ def turns_between_headings(
     Outputs:
         Tuple of zero, one, or two ``Command`` values (``L`` or ``R``).
     Failure behavior:
-        ``TypeError``/``ValueError`` on invalid ``current`` or ``target`` heading.
+        ``TypeError`` if ``current`` or ``target`` is not ``Heading | str``;
+        ``TranslationError`` if a string heading is not in ``N, E, S, W``.
     """
-    curr_h = coerce_heading(current)
-    targ_h = coerce_heading(target)
+    curr_h = _coerce_heading_or_translation_error(current)
+    targ_h = _coerce_heading_or_translation_error(target)
     delta = (_HEADING_INDEX[targ_h] - _HEADING_INDEX[curr_h]) % 4
     return _ROTATION_TABLE[delta]
 
@@ -157,12 +173,21 @@ def apply_command_to_pose(pose: RobotPose, cmd: Command | str) -> RobotPose:
     Outputs:
         Updated ``RobotPose``.
     Failure behavior:
-        ``TypeError`` if ``pose`` is not a ``RobotPose``; ``ValueError`` if
-        ``cmd`` is not a valid ``Command`` (e.g. ``W1``/``W0``).
+        ``TypeError`` if ``pose`` is not a ``RobotPose`` or ``cmd`` is not a
+        ``Command | str``; ``TranslationError`` if ``cmd`` is not a valid
+        protocol command (e.g. ``W1``/``W0``).
     """
     if not isinstance(pose, RobotPose):
         raise TypeError(f"pose must be a RobotPose, got {type(pose).__name__}")
-    parsed_cmd = cmd if isinstance(cmd, Command) else Command.parse(cmd)
+    if isinstance(cmd, Command):
+        parsed_cmd = cmd
+    elif isinstance(cmd, str):
+        try:
+            parsed_cmd = Command.parse(cmd)
+        except ValueError as exc:
+            raise TranslationError(str(exc)) from exc
+    else:
+        raise TypeError(f"cmd must be Command or str, got {type(cmd).__name__}")
 
     if parsed_cmd is Command.F:
         return RobotPose(cell=Grid.step(pose.cell, pose.heading), heading=pose.heading)
@@ -187,11 +212,11 @@ def is_facing_fire(
     Outputs:
         ``True`` when the cell directly in front of the nozzle is in ``fire_target``.
     Failure behavior:
-        ``TypeError``/``ValueError`` if coordinates, heading, or ``fire_target``
-        are malformed or ``fire_target`` is empty.
+        ``TypeError`` on wrong Python argument types; ``TranslationError`` on
+        malformed coordinates, invalid heading, or empty ``fire_target``.
     """
-    origin = coerce_cell(robot_cell)
-    heading = coerce_heading(robot_heading)
+    origin = _coerce_cell_or_translation_error(robot_cell)
+    heading = _coerce_heading_or_translation_error(robot_heading)
     fire_cells = set(_extract_fire_cells(fire_target))
     ahead = Grid.step(origin, heading)
     return ahead in fire_cells
@@ -201,6 +226,8 @@ def choose_facing_heading(
     standoff_cell: CellLike,
     current_heading: Heading | str,
     fire_target: FireTargetInput,
+    *,
+    grid: Grid | None = None,
 ) -> Heading:
     """Pick the cardinal ``Heading`` from ``standoff_cell`` toward an adjacent fire cell.
 
@@ -212,18 +239,29 @@ def choose_facing_heading(
         standoff_cell: arrival cell ``Cell`` or ``[row, col]``.
         current_heading: heading upon reaching ``standoff_cell``.
         fire_target: single fire cell, ``FireCluster``, or iterable of fire cells.
+        grid: optional ``Grid``. When given, verifies ``standoff_cell`` is in
+            bounds and free.
     Outputs:
         Desired ``Heading`` facing an adjacent cell in ``fire_target``.
     Failure behavior:
-        ``TypeError``/``ValueError`` on invalid inputs or when no cell in
-        ``fire_target`` is orthogonally 4-adjacent to ``standoff_cell``.
+        ``TypeError`` on wrong Python argument types; ``TranslationError`` when
+        ``grid`` marks ``standoff_cell`` out of bounds or on a wall, or when no
+        cell in ``fire_target`` is orthogonally 4-adjacent to ``standoff_cell``.
     """
-    origin = coerce_cell(standoff_cell)
-    heading = coerce_heading(current_heading)
+    if grid is not None and not isinstance(grid, Grid):
+        raise TypeError(f"grid must be a Grid or None, got {type(grid).__name__}")
+
+    origin = _coerce_cell_or_translation_error(standoff_cell)
+    if grid is not None:
+        _validate_cell_on_grid(grid, origin, label="standoff_cell")
+
+    heading = _coerce_heading_or_translation_error(current_heading)
     fire_cells = sorted(set(_extract_fire_cells(fire_target)))
 
     adjacent_options: list[tuple[int, int, int, Heading]] = []
     for fire_cell in fire_cells:
+        if grid is not None and not grid.in_bounds(fire_cell):
+            continue
         delta = (fire_cell.row - origin.row, fire_cell.col - origin.col)
         if abs(delta[0]) + abs(delta[1]) != 1:
             continue
@@ -234,7 +272,7 @@ def choose_facing_heading(
         )
 
     if not adjacent_options:
-        raise ValueError(
+        raise TranslationError(
             f"Standoff cell {origin} is not orthogonally adjacent to any fire cell in {fire_cells}"
         )
 
@@ -247,38 +285,58 @@ def translate_path(
     initial_heading: Heading | str,
     *,
     fire_target: FireTargetInput | None = None,
+    grid: Grid | None = None,
 ) -> TranslationResult:
     """Translate a 4-connected ``path`` and optional ``fire_target`` into ``F/L/R`` steps.
 
     Inputs:
         path: non-empty sequence of orthogonally adjacent cells starting at the
-            robot's current cell and ending at the standoff/goal cell.
+            robot's current cell and ending at the standoff/goal cell. Never mutated.
         initial_heading: robot's starting ``Heading`` or ``"N"``/``"E"``/``"S"``/``"W"``.
         fire_target: optional adjacent fire cell, ``FireCluster``, or iterable of
             fire cells. When provided, appends the turn(s) needed at ``path[-1]``
-            so the robot ends facing an adjacent fire cell.
+            so the robot ends facing an adjacent fire cell. Never mutated.
+        grid: optional ``Grid``. When provided, verifies every cell in ``path`` is
+            in bounds and free (not a wall) in addition to 4-adjacency checks.
     Outputs:
         ``TranslationResult`` with per-command ``PlannedStep`` poses, string
         ``commands``, ``next_command``, ``final_pose``, ``faces_fire``, and
         ``already_at_standoff_and_facing_fire``.
     Failure behavior:
-        ``TypeError``/``ValueError`` if ``path`` is empty, not a sequence, has
-        non-adjacent consecutive cells, ``initial_heading`` is invalid, or
-        ``fire_target`` is provided with no cell 4-adjacent to ``path[-1]``.
+        ``TypeError`` when argument container/object types are wrong (e.g.
+        ``path`` is a ``str`` or non-sequence, ``grid`` is not a ``Grid | None``,
+        or cell coordinates use non-int types such as ``bool``/``float``).
+        ``TranslationError`` (a ``ValueError`` subclass) when ``path`` is empty,
+        any path cell is out of bounds or on a wall (when ``grid`` is provided),
+        consecutive path cells are identical / diagonal / >1 step apart,
+        ``initial_heading`` is not in ``N/E/S/W``, or ``fire_target`` has no cell
+        4-adjacent to ``path[-1]``.
     """
+    if grid is not None and not isinstance(grid, Grid):
+        raise TypeError(f"grid must be a Grid or None, got {type(grid).__name__}")
     if isinstance(path, (str, bytes)) or not isinstance(path, Sequence):
         raise TypeError(f"path must be a sequence of cells, got {type(path).__name__}")
-    cells = [coerce_cell(item) for item in path]
-    if not cells:
-        raise ValueError("path must contain at least the starting robot cell")
 
-    start_heading = coerce_heading(initial_heading)
+    cells = [_coerce_cell_or_translation_error(item) for item in path]
+    if not cells:
+        raise TranslationError("path must contain at least the starting robot cell")
+
+    start_heading = _coerce_heading_or_translation_error(initial_heading)
+
+    if grid is not None:
+        for index, cell in enumerate(cells):
+            _validate_cell_on_grid(grid, cell, label=f"path[{index}]")
+
     initial_pose = RobotPose(cell=cells[0], heading=start_heading)
     pose = initial_pose
     steps: list[PlannedStep] = []
 
     for prev_cell, next_cell in zip(cells, cells[1:]):
-        step_dir = direction_between(prev_cell, next_cell)
+        try:
+            step_dir = direction_between(prev_cell, next_cell)
+        except ValueError as exc:
+            raise TranslationError(str(exc)) from exc
+
         for turn_cmd in turns_between_headings(pose.heading, step_dir):
             pose = apply_command_to_pose(pose, turn_cmd)
             steps.append(PlannedStep(cmd=turn_cmd, expected_pose_after=pose))
@@ -288,7 +346,12 @@ def translate_path(
 
     faces_fire = False
     if fire_target is not None:
-        desired_heading = choose_facing_heading(pose.cell, pose.heading, fire_target)
+        desired_heading = choose_facing_heading(
+            pose.cell,
+            pose.heading,
+            fire_target,
+            grid=grid,
+        )
         for turn_cmd in turns_between_headings(pose.heading, desired_heading):
             pose = apply_command_to_pose(pose, turn_cmd)
             steps.append(PlannedStep(cmd=turn_cmd, expected_pose_after=pose))
@@ -309,10 +372,33 @@ def translate_path(
     )
 
 
+def _validate_cell_on_grid(grid: Grid, cell: Cell, *, label: str) -> None:
+    if not grid.in_bounds(cell):
+        raise TranslationError(
+            f"{label} = {cell.as_list()} is out of bounds on {grid.size}x{grid.size} grid"
+        )
+    if grid.is_wall(cell):
+        raise TranslationError(f"{label} = {cell.as_list()} lies on a wall")
+
+
+def _coerce_cell_or_translation_error(cell: CellLike) -> Cell:
+    try:
+        return coerce_cell(cell)
+    except ValueError as exc:
+        raise TranslationError(str(exc)) from exc
+
+
+def _coerce_heading_or_translation_error(heading: Heading | str) -> Heading:
+    try:
+        return coerce_heading(heading)
+    except ValueError as exc:
+        raise TranslationError(str(exc)) from exc
+
+
 def _extract_fire_cells(fire_target: FireTargetInput) -> list[Cell]:
     if isinstance(fire_target, FireCluster):
         if not fire_target.cells:
-            raise ValueError("fire_target FireCluster has no cells")
+            raise TranslationError("fire_target FireCluster has no cells")
         return list(fire_target.cells)
 
     if isinstance(fire_target, Cell):
@@ -333,7 +419,7 @@ def _extract_fire_cells(fire_target: FireTargetInput) -> list[Cell]:
             f"fire_target must be a cell, FireCluster, or iterable of cells, got {type(fire_target).__name__}"
         )
 
-    parsed = [coerce_cell(item) for item in fire_target]
+    parsed = [_coerce_cell_or_translation_error(item) for item in fire_target]
     if not parsed:
-        raise ValueError("fire_target iterable must not be empty")
+        raise TranslationError("fire_target iterable must not be empty")
     return parsed

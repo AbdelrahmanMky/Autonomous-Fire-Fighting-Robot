@@ -8,12 +8,15 @@ and invalid-input rejection.
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from navigation.clustering import cluster_fires
 from navigation.command_translator import (
     PlannedStep,
     RobotPose,
+    TranslationError,
     apply_command_to_pose,
     choose_facing_heading,
     is_facing_fire,
@@ -261,3 +264,82 @@ def test_invalid_inputs_raise_clear_errors() -> None:
         translate_path([Cell(0, 0)], Heading.N, fire_target=Cell(2, 2))
     with pytest.raises(ValueError, match="W1/W0"):
         apply_command_to_pose(RobotPose(Cell(0, 0), Heading.N), "W1")
+
+
+def test_grid_validation_rejects_wall_in_path(walled_6x6_grid: Grid) -> None:
+    # (0, 2) is a wall on walled_6x6_grid; adjacent to (0, 1) and (0, 3).
+    assert walled_6x6_grid.is_wall((0, 2))
+    with pytest.raises(TranslationError, match="lies on a wall"):
+        translate_path(
+            [Cell(0, 1), Cell(0, 2), Cell(0, 3)],
+            Heading.E,
+            grid=walled_6x6_grid,
+        )
+
+
+def test_grid_validation_rejects_out_of_bounds_cell_in_path(
+    walled_5x5_grid: Grid,
+) -> None:
+    # Without grid, [(4, 0), (5, 0)] is orthogonally adjacent; WITH 5x5 grid, (5, 0) is OOB!
+    res_no_grid = translate_path([Cell(4, 0), Cell(5, 0)], Heading.S)
+    assert res_no_grid.commands == ["F"]
+
+    with pytest.raises(TranslationError, match="out of bounds"):
+        translate_path(
+            [Cell(4, 0), Cell(5, 0)],
+            Heading.S,
+            grid=walled_5x5_grid,
+        )
+    with pytest.raises(TranslationError, match="out of bounds"):
+        translate_path(
+            [Cell(-1, 0), Cell(0, 0)],
+            Heading.S,
+            grid=walled_5x5_grid,
+        )
+
+
+def test_translator_rejects_diagonal_step(walled_6x6_grid: Grid) -> None:
+    with pytest.raises(TranslationError, match="not orthogonally adjacent"):
+        translate_path([Cell(2, 2), Cell(3, 3)], Heading.S)
+    with pytest.raises(TranslationError, match="not orthogonally adjacent"):
+        translate_path([Cell(2, 2), Cell(3, 3)], Heading.S, grid=walled_6x6_grid)
+
+
+def test_translator_rejects_multi_cell_jump(walled_6x6_grid: Grid) -> None:
+    with pytest.raises(TranslationError, match="not orthogonally adjacent"):
+        translate_path([Cell(2, 0), Cell(2, 2)], Heading.E)
+    with pytest.raises(TranslationError, match="not orthogonally adjacent"):
+        translate_path([Cell(2, 0), Cell(2, 2)], Heading.E, grid=walled_6x6_grid)
+
+
+def test_translator_rejects_repeated_consecutive_cell(walled_6x6_grid: Grid) -> None:
+    with pytest.raises(TranslationError, match="not orthogonally adjacent"):
+        translate_path([Cell(2, 0), Cell(2, 0)], Heading.E)
+    with pytest.raises(TranslationError, match="not orthogonally adjacent"):
+        translate_path([Cell(2, 0), Cell(2, 0)], Heading.E, grid=walled_6x6_grid)
+
+
+def test_translator_rejects_bad_heading_and_empty_path_with_translation_error(
+    walled_6x6_grid: Grid,
+) -> None:
+    with pytest.raises(TranslationError, match="Invalid heading"):
+        translate_path([Cell(2, 0)], "NORTH", grid=walled_6x6_grid)
+    with pytest.raises(TranslationError, match="at least"):
+        translate_path([], Heading.N, grid=walled_6x6_grid)
+
+
+def test_translate_path_never_mutates_inputs(walled_6x6_grid: Grid) -> None:
+    raw_path = [[5, 0], [4, 0], [3, 0], [2, 0], [2, 1], [2, 2]]
+    raw_fire_cells = [[2, 3], [2, 4]]
+    path_snapshot = copy.deepcopy(raw_path)
+    fire_snapshot = copy.deepcopy(raw_fire_cells)
+
+    res = translate_path(
+        raw_path,
+        "N",
+        fire_target=raw_fire_cells,
+        grid=walled_6x6_grid,
+    )
+    assert res.commands == ["F", "F", "F", "R", "F", "F"]
+    assert raw_path == path_snapshot
+    assert raw_fire_cells == fire_snapshot

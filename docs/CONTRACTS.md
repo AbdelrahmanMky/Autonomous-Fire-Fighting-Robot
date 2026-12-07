@@ -75,7 +75,7 @@ Include `"schema_version": 1`. Required keys are never missing (use `null`, not 
 
 `IDLE`, `PLANNING`, `NAVIGATING`, `ARRIVED`, `SPRAYING`, `SAFETY_HOLD`, `OBSTACLE_BLOCKED`, `COMPLETED`, `COMMUNICATION_ERROR`, plus **`PLANNING_ERROR`** (no reachable standoff / invalid input / robot not detected; distinguished by `error_code`).
 
-`ARRIVED` means the robot is at the standoff cell **and** its heading faces the fire. Reaching an adjacent cell is not enough.
+`ARRIVED` means the robot is at the standoff cell **and** its heading faces the fire. Reaching an adjacent cell is not enough. When a standoff cell is 4-adjacent to more than one cell of the selected fire cluster, the face-the-fire tie-break selects the adjacent fire cell requiring the **fewest 90-degree turns** from the robot's arrival heading, breaking ties by **smallest `(row, col)`** of the fire cell.
 
 ### Fire cluster object & multi-zone rule
 
