@@ -28,19 +28,20 @@ Checkbox convention: `[ ]` = open, `[x]` = Done (or explicitly closed as blocked
 
 | Item | State |
 |------|--------|
-| Milestone | **M1 complete** (M0–M1 done). M2 has not started. |
-| Project directory | Scaffold, contracts, example config, loader, models, `navigation/grid.py`, `navigation/clustering.py`, and M0–M1 unit tests. No pathfinding, priority, planner, Bluetooth I/O, or controller yet. |
-| `pytest -q` | **53 passed in 0.15s** (2026-12-07, `.venv`, exit code 0). Output below. |
+| Milestone | **M2 complete** (M0–M2 done). M3 has not started. |
+| Project directory | Scaffold, contracts, example config, loader, models, `navigation/grid.py`, `navigation/clustering.py`, `navigation/pathfinding.py`, `navigation/priority.py`, and M0–M2 unit/property tests. No command translator, planner, Bluetooth I/O, or controller yet. |
+| `pytest -q` | **79 passed in 0.79s** (2026-12-07, `.venv`, exit code 0). Output below. |
 | Physical robot / real BT | **Not verified.** This run used no hardware. |
 | This checklist approval | Approved, including the six extra test-matrix rows below. |
 
-### M1 `pytest -q` output
+### M2 `pytest -q` output
 
 Command: `.\.venv\Scripts\python.exe -m pytest -q`
 
 ```
-.....................................................                    [100%]
-53 passed in 0.15s
+........................................................................ [ 91%]
+.......                                                                  [100%]
+79 passed in 0.79s
 ```
 
 ---
@@ -54,10 +55,10 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q`
 | R3 | Headings `N/E/S/W` (N = up, E = right, S = down, W = left) | Playbook Rule 1 | M1 | Heading enum + rotation/step helpers | [x] Done — `Heading` + `step`/`turn_left`/`turn_right`/`direction_between` tested |
 | R4 | Wall matrix `0 = free`, `1 = wall`; zones `electrical_room`, `food_court`, `main_exit` in `shared/config.json` | Playbook Rule 2 | M0 (schema), M1 (model) | Config schema + Grid/zone assignment | [x] Done — M0 schema/loader (`EXAMPLE_UNAPPROVED`) + M1 `Grid` zone lookup & multi-zone rule |
 | R5 | Connected-components clustering of adjacent fire cells | Playbook M2 step 1 | M1 | 4-dir only; diagonals not merged; deterministic IDs | [x] Done — `navigation/clustering.py` + `tests/test_clustering.py` |
-| R6 | `Priority = w1·Zone_Weight + w2·Fire_Size − w3·BFS_Distance`, pick highest | Tech p2, Playbook M2 step 2 | M2 | Deterministic tie-breaks; unreachable excluded | [ ] Not started |
-| R7 | Safe standoff = nearest free corridor cell adjacent to the fire; never enter flames | Playbook M2 step 3 | M2 | Path never contains fire/wall/OOB cells | [ ] Not started |
+| R6 | `Priority = w1·Zone_Weight + w2·Fire_Size − w3·BFS_Distance`, pick highest | Tech p2, Playbook M2 step 2 | M2 | Deterministic tie-breaks; unreachable excluded | [x] Done — `navigation/priority.py` + `tests/test_priority.py` |
+| R7 | Safe standoff = nearest free corridor cell adjacent to the fire; never enter flames | Playbook M2 step 3 | M2 | Path never contains fire/wall/OOB cells | [x] Done — `navigation/priority.py` + `navigation/pathfinding.py` + S1 property tests |
 | R8 | `water_allowed == false` → `action_state = "SAFETY_HOLD"`, never send `W` | Playbook M2 step 3 | M4 | Planner + controller + sender interlock | [ ] Not started |
-| R9 | BFS from robot cell to standoff; compare heading to next step → `F/L/R` | Playbook M2 step 4 | M2 (BFS), M3 (commands) | Shortest path + command translator incl. face-fire | [ ] Not started |
+| R9 | BFS from robot cell to standoff; compare heading to next step → `F/L/R` | Playbook M2 step 4 | M2 (BFS), M3 (commands) | Shortest path + command translator incl. face-fire | [ ] In progress — M2 BFS shortest path & `path_turn_count` done; M3 `F/L/R` command translator incl. face-fire still pending |
 | R10 | On arrival send `W` until fire clears, then `X` | Playbook M2 step 4 | M4 / M7 | ARRIVED → SPRAYING → COMPLETED with `X` | [ ] Not started |
 | R11 | `pyserial`, HC-05, 9600 baud, 1 ASCII byte per command, `mock=True` mode | Playbook M2 step 5 + Rule 3 | M0 (notes), M5 | Canonical key `bluetooth.mock`; real failure never falls back to mock | [ ] Not started |
 | R12 | Laptop→Arduino: `F L R S W X`. Arduino→Laptop: `K O B` | Playbook §4 | M0 (contract), M5 | Reject `W1`/`W0`; document in CONTRACTS | [ ] Not started |
@@ -96,7 +97,7 @@ Each invariant must be enforced in code **and** covered by at least one test.
 
 | # | Invariant | Status |
 |---|-----------|--------|
-| S1 | Robot path never contains a fire cell, wall cell, or out-of-bounds cell | [ ] Not started |
+| S1 | Robot path never contains a fire cell, wall cell, or out-of-bounds cell | [x] Done — enforced in `bfs_path` / `select_target` and verified across walled scenarios in `tests/test_bfs.py` & `tests/test_priority.py` |
 | S2 | `W` is never sent when `water_allowed == false` (planner **and** controller **and** sender) | [ ] Open until M7 — do not tick at M4 or M5; planner, controller, and sender must all exist |
 | S3 | `W` is never sent before arrival at the standoff **and** facing the fire | [ ] Not started |
 | S4 | `X` is sent whenever spraying stops for **any** reason (fire cleared, comm error, obstacle, safety hold, shutdown) | [ ] Not started |
@@ -139,10 +140,10 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 
 | Acceptance | Status |
 |------------|--------|
-| `pathfinding.py`, standoff selection, `priority.py` + tests | [ ] Not started |
-| Shortest path proven on hand-made grids | [ ] Not started |
-| Walls/fire avoided; unreachable returns clean result | [ ] Not started |
-| Tie-breaks deterministic (same input 100× → same output) | [ ] Not started |
+| `pathfinding.py`, standoff selection, `priority.py` + tests | [x] Done — `tests/test_bfs.py` and `tests/test_priority.py` |
+| Shortest path proven on hand-made grids | [x] Done — compared `bfs_path` length against `bfs_distance_map` across walled 5×5 & 6×6 grids |
+| Walls/fire avoided; unreachable returns clean result | [x] Done — S1 property tests + `NO_REACHABLE_STANDOFF` |
+| Tie-breaks deterministic (same input 100× → same output) | [x] Done — 100× determinism verified for BFS and `select_target` |
 
 ### M3 — Command translator
 
@@ -217,10 +218,10 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 | Test topic | Status |
 |------------|--------|
 | Clustering | [x] Done — M1 `tests/test_clustering.py` |
-| Multi-fire priority | [ ] Not started |
-| BFS shortest path | [ ] Not started |
-| Blocked corridors | [ ] Not started |
-| Standoff selection | [ ] Not started |
+| Multi-fire priority | [x] Done — M2 `tests/test_priority.py` |
+| BFS shortest path | [x] Done — M2 `tests/test_bfs.py` |
+| Blocked corridors | [ ] In progress — M2 BFS wall/fire corridor rerouting tested (`tests/test_bfs.py`); M4/M8 planner scenario still pending |
+| Standoff selection | [x] Done — M2 `tests/test_priority.py` |
 | Electrical-room safety | [ ] Not started |
 | 4 headings | [ ] Not started |
 | 180° turns | [ ] Not started |
@@ -233,12 +234,12 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 | Timeout | [ ] Not started |
 | Pump interlock | [ ] Not started |
 | Full E2E | [ ] Not started |
-| Determinism | [ ] In progress — M1 clustering 100× determinism tested; M2 priority/BFS determinism still pending |
+| Determinism | [x] Done — 100× determinism verified across clustering (`test_clustering.py`), BFS (`test_bfs.py`), and priority (`test_priority.py`) |
 | Config validation | [x] Done — M0 `tests/test_config_loader.py` (29 passed) |
 | Atomic state write | [ ] Not started |
 | `W1`/`W0` rejected | [ ] Not started — `Command.parse` rejects them; sender-level rejection is still M5 / S9 |
 | 5×5 and 6×6 | [x] Done — M0 loader + M1 `tests/test_grid.py` & `tests/test_clustering.py` |
-| Fire on robot cell | [ ] Not started |
+| Fire on robot cell | [ ] In progress — M2 BFS returns empty/None and priority warns; M4 `SAFETY_HOLD` / `ROBOT_IN_FIRE_CELL` decision still pending |
 | Fire on wall | [ ] In progress — M1 clustering drops wall fire cells with warning; M4 planner scenario still pending |
 | `ARRIVED` only when at standoff AND facing fire | [ ] Not started |
 | `SAFE` / `SMOKE` status → no dispatch | [ ] Not started |
@@ -317,4 +318,4 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 
 ---
 
-*M1 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M2** only.*
+*M2 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M3** only.*
