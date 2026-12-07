@@ -1,18 +1,31 @@
-"""Bluetooth command sender, ack state machine, and safety interlocks (M5).
+"""Bluetooth command sender, pending-ack queue, and safety interlocks (M5).
 
 Enforces Member 2's sender-level safety invariants:
 - Protocol validation: only single-byte ``F, L, R, S, W, X`` are valid
   (``W1``/``W0``, lowercase, multi-char, ``None``, ``bytes``, ints ->
   ``InvalidCommandError``, nothing written; S9).
-- In-flight serialization: only one un-acked command at a time, except ``S``
-  which may always be sent immediately (``AckPendingError``; S5).
-- Timeout safety: ``TIMEOUT`` on ``F/L/R`` marks ``uncertain = True`` and
-  **never** triggers an automatic retry; subsequent ``F/L/R`` raise
-  ``UncertainStateError`` until ``clear_uncertain()`` is called after fresh
-  vision confirmation, while ``S`` and ``X`` remain allowed (S6).
+- Emergency / safety commands always permitted: ``S`` (emergency motor stop) and
+  ``X`` (pump OFF) may **always** be sent, even while one or more acks are
+  pending or while ``uncertain`` is ``True``.
+- In-flight serialization via FIFO pending-ack queue: ``F, L, R, W`` raise
+  ``AckPendingError`` whenever ``pending_acks`` is non-empty (S5). Each inbound
+  ``K`` resolves the **oldest** pending entry in ``pending_acks``; an inbound
+  ``O`` resolves/clears the pending movement entry (or oldest pending entry);
+  extra unmatched ``K`` bytes with nothing pending are logged at ``WARNING`` and
+  ignored (never raise).
+- Two-pending-acks ``wait_for_ack()`` semantics: ``wait_for_ack()`` captures a
+  reference to the ``_PendingAck`` entry of the **most recently sent command**
+  (the command ``wait_for_ack()`` was called for) and polls until *that* target
+  entry is resolved by FIFO inbound ``K``/``O`` processing (or times out /
+  disconnects), returning the ``AckResult`` for that target command while any
+  earlier pending entry (e.g. a ``W`` superseded by ``X``) is resolved first in
+  order as its earlier ``K`` arrives.
+- Timeout safety: ``TIMEOUT`` on a movement command (``F/L/R``) marks
+  ``uncertain = True`` and **never** triggers an automatic retry; subsequent
+  ``F/L/R`` raise ``UncertainStateError`` until ``clear_uncertain()`` is called
+  after fresh vision confirmation, while ``S`` and ``X`` remain allowed (S6).
 - Sender-level pump interlock: ``W`` requires ``pump_permitted == True``, else
-  ``PumpInterlockError`` with zero bytes written; ``X`` is always allowed
-  (sender layer of S2 & S3).
+  ``PumpInterlockError`` with zero bytes written (sender layer of S2 & S3).
 - No silent mock fallback: when ``bluetooth.mock`` is ``False`` or
   ``bluetooth.enabled`` is ``False``, connection failures raise
   ``BluetoothConnectionError`` and never instantiate ``MockArduinoTransport`` (S8).
@@ -22,6 +35,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 import logging
 import time
 from typing import Any
@@ -39,6 +53,7 @@ logger = logging.getLogger("fire_robot.bluetooth")
 
 DEFAULT_COMMAND_LOG_SIZE: int = 50
 _MOVEMENT_COMMANDS: frozenset[Command] = frozenset({Command.F, Command.L, Command.R})
+_ALWAYS_ALLOWED_WHILE_PENDING: frozenset[Command] = frozenset({Command.S, Command.X})
 
 
 class InvalidCommandError(BluetoothError):
@@ -50,15 +65,24 @@ class PumpInterlockError(BluetoothError):
 
 
 class AckPendingError(BluetoothError):
-    """Raised when a non-``S`` command is sent before the previous command is acked."""
+    """Raised when ``F``, ``L``, ``R``, or ``W`` is sent while any ack is pending."""
 
 
 class UncertainStateError(BluetoothError):
     """Raised when ``F``/``L``/``R`` is sent after a movement timeout before ``clear_uncertain()``."""
 
 
+@dataclass
+class _PendingAck:
+    """Internal FIFO entry tracking one transmitted command awaiting its Arduino ack."""
+
+    cmd: Command
+    log_entry: dict[str, Any]
+    resolved: AckResult | None = None
+
+
 class BluetoothSender:
-    """HC-05 / mock Bluetooth protocol client with bounded command logging and interlocks."""
+    """HC-05 / mock Bluetooth protocol client with FIFO pending-ack queue and interlocks."""
 
     def __init__(
         self,
@@ -111,7 +135,7 @@ class BluetoothSender:
         self._transport: Transport | None = transport
 
         self._connected: bool = False
-        self._awaiting_ack: Command | None = None
+        self._pending_acks: deque[_PendingAck] = deque()
         self._last_ack: AckResult | None = None
         self._uncertain: bool = False
         self._pump_permitted: bool = False
@@ -119,7 +143,6 @@ class BluetoothSender:
 
         self._event_queue: deque[AckResult] = deque()
         self._command_log: deque[dict[str, Any]] = deque(maxlen=raw_log_size)
-        self._pending_log_entry: dict[str, Any] | None = None
 
     def __enter__(self) -> BluetoothSender:
         """Connect on entering a ``with`` block and return ``self``.
@@ -144,13 +167,18 @@ class BluetoothSender:
 
     @property
     def last_ack(self) -> AckResult | None:
-        """Most recent ``AckResult`` recorded by ``wait_for_ack``, or ``None``."""
+        """Most recent ``AckResult`` resolved for a command, or ``None``."""
         return self._last_ack
 
     @property
     def awaiting_ack(self) -> Command | None:
-        """Command currently awaiting an ack, or ``None``."""
-        return self._awaiting_ack
+        """Oldest command currently awaiting an ack, or ``None`` when queue is empty."""
+        return self._pending_acks[0].cmd if self._pending_acks else None
+
+    @property
+    def pending_acks(self) -> list[Command]:
+        """Ordered list (oldest -> newest) of commands whose acks are outstanding."""
+        return [item.cmd for item in self._pending_acks]
 
     @property
     def uncertain(self) -> bool:
@@ -272,8 +300,7 @@ class BluetoothSender:
             ) from exc
 
         self._connected = True
-        self._awaiting_ack = None
-        self._pending_log_entry = None
+        self._pending_acks.clear()
         mode = (
             "MOCK"
             if isinstance(self._transport, MockArduinoTransport)
@@ -296,6 +323,11 @@ class BluetoothSender:
     def send_command(self, cmd: str | Command) -> None:
         """Validate safety interlocks and transmit a single protocol ASCII byte.
 
+        ``S`` (emergency stop) and ``X`` (pump off) are **always** allowed even
+        while ``pending_acks`` is non-empty or ``uncertain`` is ``True``.
+        ``F``, ``L``, ``R``, and ``W`` are rejected with ``AckPendingError``
+        whenever any command is still awaiting its ack.
+
         Inputs:
             cmd: single-character protocol command in ``{F, L, R, S, W, X}``.
         Outputs: none.
@@ -305,7 +337,8 @@ class BluetoothSender:
               ints, lowercase, multi-char; zero bytes written).
             - ``BluetoothConnectionError`` if disconnected or transport write fails
               (marks sender disconnected; never retries).
-            - ``AckPendingError`` if an ack is pending and ``cmd != "S"``.
+            - ``AckPendingError`` if ``pending_acks`` is non-empty and
+              ``cmd`` is in ``{F, L, R, W}``.
             - ``UncertainStateError`` if ``uncertain`` is ``True`` and
               ``cmd`` is in ``{F, L, R}``.
             - ``PumpInterlockError`` if ``cmd == "W"`` and ``pump_permitted`` is ``False``.
@@ -315,9 +348,10 @@ class BluetoothSender:
         if not self.is_connected() or self._transport is None:
             raise BluetoothConnectionError("BluetoothSender is not connected")
 
-        if parsed is not Command.S and self._awaiting_ack is not None:
+        if parsed not in _ALWAYS_ALLOWED_WHILE_PENDING and self._pending_acks:
+            pending_names = [item.cmd.value for item in self._pending_acks]
             raise AckPendingError(
-                f"Cannot send {parsed.value!r} while awaiting ack for {self._awaiting_ack.value!r}"
+                f"Cannot send {parsed.value!r} while awaiting ack(s) for {pending_names}"
             )
 
         if self._uncertain and parsed in _MOVEMENT_COMMANDS:
@@ -349,16 +383,19 @@ class BluetoothSender:
             "ack": None,
         }
         self._command_log.append(entry)
-        self._pending_log_entry = entry
-        self._awaiting_ack = parsed
+        self._pending_acks.append(_PendingAck(cmd=parsed, log_entry=entry))
         logger.info("Sent Bluetooth command: %s", parsed.value)
 
     def read_response(self) -> list[AckResult]:
-        """Read all available inbound bytes and parse ``K``, ``O``, and ``B`` events.
+        """Read all available inbound bytes, parse ``K/O/B``, and resolve FIFO pending acks.
 
-        Ignores ``\\r`` and ``\\n``, logs any other unknown byte at ``WARNING``,
-        records ``B`` in ``flame_confirmed`` + the internal event queue, and
-        queues ``O`` when called outside ``wait_for_ack``.
+        - Ignores ``\\r`` and ``\\n``; logs unknown bytes at ``WARNING``.
+        - Each ``K`` resolves the **oldest** entry in ``pending_acks``; if
+          ``pending_acks`` is empty, the stray ``K`` is logged at ``WARNING``
+          and ignored (never raises).
+        - ``O`` resolves/clears the pending movement command (or oldest pending
+          entry); if nothing is pending, ``O`` is also appended to ``pop_events()``.
+        - ``B`` sets ``flame_confirmed = True`` and is appended to ``pop_events()``.
 
         Inputs: none.
         Outputs:
@@ -368,43 +405,52 @@ class BluetoothSender:
             ``BluetoothConnectionError`` (and marks disconnected) if not
             connected or transport read fails.
         """
-        return self._read_and_parse(queue_obstacles=True)
+        return self._read_and_parse(in_wait_for_ack=False)
 
     def wait_for_ack(self, timeout: float | None = None) -> AckResult:
-        """Poll for ``K`` or ``O`` using the injected ``clock`` and ``sleep``.
+        """Wait for the ack of the command ``wait_for_ack`` was called for.
 
-        - ``O`` takes priority over ``K`` if both arrive in the same read; after
-          ``O`` the pending ack is cleared and no ``K`` is expected.
-        - ``B`` alone does not finish the wait (it sets ``flame_confirmed`` and
-          is stored in the event queue for ``pop_events()``).
-        - On ``TIMEOUT``: sets ``uncertain = True`` if the pending command was
-          ``F``, ``L``, or ``R``, clears ``awaiting_ack``, logs the timeout, and
-          **never** resends any command.
-        - On transport failure: marks disconnected and returns ``AckResult.DISCONNECTED``.
+        **Behavior with two (or more) pending acks** (e.g. ``W`` still pending
+        when emergency ``X`` is sent):
+        - ``wait_for_ack()`` targets the **most recently sent** pending entry
+          (``self._pending_acks[-1]``, i.e. ``X``).
+        - As bytes arrive, each ``K``/``O`` resolves the **oldest** entry in
+          ``self._pending_acks`` first (so a late ``K`` for ``W`` marks ``W``'s
+          log entry ``"K"`` while ``X`` stays pending).
+        - ``wait_for_ack()`` continues polling until ``target`` itself is
+          resolved, returning ``target.resolved`` (or ``TIMEOUT`` /
+          ``DISCONNECTED`` if the deadline expires or the link drops before
+          ``target`` is resolved).
+        - When only a single command is pending and both ``O`` and ``K`` arrive
+          in the same read chunk, ``O`` takes priority over ``K``.
 
         Inputs:
             timeout: optional override in seconds. When ``None``, uses
-                ``config["bluetooth"]["ack_timeout_s"][cmd]`` (or ``bluetooth.timeout``).
+                ``config["bluetooth"]["ack_timeout_s"][target.cmd]`` (or
+                ``bluetooth.timeout`` when ``pending_acks`` is empty).
         Outputs:
             ``AckResult.K``, ``AckResult.O``, ``AckResult.TIMEOUT``, or
             ``AckResult.DISCONNECTED``.
         Failure behavior:
-            ``ValueError`` if an explicit negative ``timeout`` is passed.
-            Transport failures return ``AckResult.DISCONNECTED`` rather than raising.
+            ``ValueError`` if ``timeout < 0``. Transport errors return
+            ``AckResult.DISCONNECTED`` rather than raising.
         """
         if timeout is not None and timeout < 0:
             raise ValueError(f"timeout must be >= 0, got {timeout}")
 
-        pending_cmd = self._awaiting_ack
+        target: _PendingAck | None = (
+            self._pending_acks[-1] if self._pending_acks else None
+        )
+
         if timeout is not None:
             effective_timeout = float(timeout)
-        elif pending_cmd is not None:
-            effective_timeout = self._ack_timeouts.get(pending_cmd.value, self._timeout)
+        elif target is not None:
+            effective_timeout = self._ack_timeouts.get(target.cmd.value, self._timeout)
         else:
             effective_timeout = self._timeout
 
         if not self.is_connected():
-            self._finalize_ack(AckResult.DISCONNECTED)
+            self._resolve_all_pending(AckResult.DISCONNECTED)
             return AckResult.DISCONNECTED
 
         deadline = self._clock() + effective_timeout
@@ -416,43 +462,41 @@ class BluetoothSender:
 
         while True:
             try:
-                events = self._read_and_parse(queue_obstacles=False)
+                events = self._read_and_parse(in_wait_for_ack=True)
             except BluetoothConnectionError as exc:
                 logger.error("Bluetooth link lost while waiting for ack: %s", exc)
-                self._finalize_ack(AckResult.DISCONNECTED)
+                self._resolve_all_pending(AckResult.DISCONNECTED)
                 return AckResult.DISCONNECTED
 
-            if AckResult.O in events:
-                if events.count(AckResult.K) > 0:
-                    logger.warning(
-                        "Both 'O' and 'K' arrived in one read; 'O' takes priority"
-                    )
-                self._finalize_ack(AckResult.O)
-                return AckResult.O
-
-            if AckResult.K in events:
-                if events.count(AckResult.K) > 1:
-                    logger.warning("Duplicate 'K' byte tolerated in single read")
-                self._finalize_ack(AckResult.K)
-                return AckResult.K
+            if target is not None:
+                if target.resolved is not None:
+                    return target.resolved
+            else:
+                if AckResult.O in events:
+                    self._last_ack = AckResult.O
+                    return AckResult.O
+                if AckResult.K in events:
+                    self._last_ack = AckResult.K
+                    return AckResult.K
 
             now = self._clock()
             if now >= deadline:
-                if pending_cmd in _MOVEMENT_COMMANDS:
+                movement_timed_out = self._timeout_pending_through(target)
+                if movement_timed_out:
                     self._uncertain = True
                 logger.error(
                     "Ack timeout after %.3fs waiting for command %r (uncertain=%s); "
                     "no retry will be attempted",
                     effective_timeout,
-                    pending_cmd.value if pending_cmd is not None else None,
+                    target.cmd.value if target is not None else None,
                     self._uncertain,
                 )
-                self._finalize_ack(AckResult.TIMEOUT)
+                self._last_ack = AckResult.TIMEOUT
                 return AckResult.TIMEOUT
 
             self._sleep(min(poll_step, deadline - now))
 
-    def _read_and_parse(self, *, queue_obstacles: bool) -> list[AckResult]:
+    def _read_and_parse(self, *, in_wait_for_ack: bool) -> list[AckResult]:
         if not self.is_connected() or self._transport is None:
             self._mark_disconnected()
             raise BluetoothConnectionError("BluetoothSender is not connected")
@@ -473,16 +517,9 @@ class BluetoothSender:
             if byte_val in (0x0D, 0x0A):
                 continue
             if byte_val == ord("K"):
-                if self._awaiting_ack is None and queue_obstacles:
-                    logger.warning("Received unsolicited/duplicate 'K' with no ack pending")
-                else:
-                    logger.info("Received Bluetooth event: K")
                 events.append(AckResult.K)
             elif byte_val == ord("O"):
-                logger.warning("Received Bluetooth obstacle event: O")
                 events.append(AckResult.O)
-                if queue_obstacles:
-                    self._event_queue.append(AckResult.O)
             elif byte_val == ord("B"):
                 logger.info("Received Bluetooth flame confirmation event: B")
                 self._flame_confirmed = True
@@ -494,18 +531,82 @@ class BluetoothSender:
                     byte_val,
                     bytes([byte_val]),
                 )
+
+        # Special coalesced rule when 1 command is pending and BOTH 'O' and 'K'
+        # arrive in the same read: 'O' wins over 'K' for that command.
+        if (
+            len(self._pending_acks) == 1
+            and AckResult.O in events
+            and AckResult.K in events
+        ):
+            logger.warning("Both 'O' and 'K' arrived in one read; 'O' takes priority")
+            self._resolve_entry(self._pending_acks.popleft(), AckResult.O)
+            extra_k = events.count(AckResult.K)
+            if extra_k:
+                logger.warning(
+                    "Ignored %d redundant 'K' byte(s) superseded by 'O'",
+                    extra_k,
+                )
+            return events
+
+        for event in events:
+            if event is AckResult.K:
+                if self._pending_acks:
+                    resolved = self._pending_acks.popleft()
+                    logger.info(
+                        "Received Bluetooth ack 'K' for command %s",
+                        resolved.cmd.value,
+                    )
+                    self._resolve_entry(resolved, AckResult.K)
+                else:
+                    logger.warning(
+                        "Ignoring unmatched/stray 'K' byte with no command pending"
+                    )
+            elif event is AckResult.O:
+                logger.warning("Received Bluetooth obstacle event: O")
+                mov_entry = self._pop_oldest_movement_or_first_pending()
+                if mov_entry is not None:
+                    self._resolve_entry(mov_entry, AckResult.O)
+                elif not in_wait_for_ack:
+                    self._event_queue.append(AckResult.O)
+
         return events
 
-    def _finalize_ack(self, outcome: AckResult) -> None:
-        self._awaiting_ack = None
+    def _pop_oldest_movement_or_first_pending(self) -> _PendingAck | None:
+        if not self._pending_acks:
+            return None
+        for idx, item in enumerate(self._pending_acks):
+            if item.cmd in _MOVEMENT_COMMANDS:
+                del self._pending_acks[idx]
+                return item
+        return self._pending_acks.popleft()
+
+    def _resolve_entry(self, entry: _PendingAck, outcome: AckResult) -> None:
+        entry.resolved = outcome
+        entry.log_entry["ack"] = outcome.value
         self._last_ack = outcome
-        if self._pending_log_entry is not None:
-            self._pending_log_entry["ack"] = outcome.value
-            self._pending_log_entry = None
+
+    def _timeout_pending_through(self, target: _PendingAck | None) -> bool:
+        movement_timed_out = False
+        if target is None:
+            return False
+        while self._pending_acks:
+            item = self._pending_acks.popleft()
+            if item.cmd in _MOVEMENT_COMMANDS:
+                movement_timed_out = True
+            self._resolve_entry(item, AckResult.TIMEOUT)
+            if item is target:
+                break
+        return movement_timed_out
+
+    def _resolve_all_pending(self, outcome: AckResult) -> None:
+        while self._pending_acks:
+            self._resolve_entry(self._pending_acks.popleft(), outcome)
+        self._last_ack = outcome
 
     def _mark_disconnected(self) -> None:
         self._connected = False
-        self._awaiting_ack = None
+        self._pending_acks.clear()
         if self._transport is not None:
             try:
                 self._transport.close()

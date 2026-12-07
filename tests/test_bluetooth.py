@@ -346,7 +346,7 @@ def test_ack_pending_blocks_second_command_but_allows_emergency_s(
     sender.send_command("F")
     assert sender.awaiting_ack == "F"
 
-    for non_emergency in ("F", "L", "R", "W", "X"):
+    for non_emergency in ("F", "L", "R", "W"):
         with pytest.raises(AckPendingError):
             sender.send_command(non_emergency)
     assert mock.received_commands == ["F"]
@@ -355,6 +355,147 @@ def test_ack_pending_blocks_second_command_but_allows_emergency_s(
     sender.send_command("S")
     assert mock.received_commands == ["F", "S"]
     assert sender.wait_for_ack() is AckResult.K
+
+
+def test_x_allowed_while_w_is_pending(walled_6x6_config: dict[str, Any]) -> None:
+    clock = FakeClock()
+    spy = RecordingTransport()
+    sender = BluetoothSender(
+        _bt_cfg(walled_6x6_config),
+        transport=spy,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    sender.connect()
+    sender.set_pump_permitted(True)
+
+    sender.send_command("W")
+    assert sender.pending_acks == ["W"]
+    # X (pump off) MUST be allowed immediately even while W's ack is still pending:
+    sender.send_command("X")
+    assert sender.pending_acks == ["W", "X"]
+    assert spy.written_chunks == [b"W", b"X"]
+
+
+def test_s_allowed_while_f_is_pending(walled_6x6_config: dict[str, Any]) -> None:
+    clock = FakeClock()
+    spy = RecordingTransport()
+    sender = BluetoothSender(
+        _bt_cfg(walled_6x6_config),
+        transport=spy,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    sender.connect()
+
+    sender.send_command("F")
+    assert sender.pending_acks == ["F"]
+    sender.send_command("S")
+    assert sender.pending_acks == ["F", "S"]
+    assert spy.written_chunks == [b"F", b"S"]
+
+
+def test_x_then_late_k_for_w_leaves_x_pending_and_blocks_f(
+    walled_6x6_config: dict[str, Any],
+) -> None:
+    clock = FakeClock()
+    spy = RecordingTransport()
+    sender = BluetoothSender(
+        _bt_cfg(walled_6x6_config),
+        transport=spy,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    sender.connect()
+    sender.set_pump_permitted(True)
+
+    sender.send_command("W")
+    sender.send_command("X")
+    assert sender.pending_acks == ["W", "X"]
+
+    # Late K arrives for W (the OLDEST pending entry):
+    spy.rx_buffer.extend(b"K")
+    assert sender.read_response() == [AckResult.K]
+
+    log_after_one_k = sender.command_log()
+    assert log_after_one_k[0]["cmd"] == "W" and log_after_one_k[0]["ack"] == "K"
+    assert log_after_one_k[1]["cmd"] == "X" and log_after_one_k[1]["ack"] is None
+    assert sender.pending_acks == ["X"]
+
+    # F must STILL be rejected while X's ack is pending!
+    with pytest.raises(AckPendingError):
+        sender.send_command("F")
+
+
+def test_two_ks_resolve_both_pending_commands_in_fifo_order(
+    walled_6x6_config: dict[str, Any],
+) -> None:
+    clock = FakeClock()
+    mock = MockArduinoTransport(clock=clock, ack_delay_s=0.2)
+    sender = BluetoothSender(
+        _bt_cfg(walled_6x6_config),
+        transport=mock,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    sender.connect()
+    sender.set_pump_permitted(True)
+
+    sender.send_command("W")
+    clock.sleep(0.05)
+    sender.send_command("X")
+    assert sender.pending_acks == ["W", "X"]
+
+    # wait_for_ack() waits until X (the command it was called for) is resolved:
+    assert sender.wait_for_ack() is AckResult.K
+    assert sender.pending_acks == []
+    log = sender.command_log()
+    assert [(e["cmd"], e["ack"]) for e in log] == [("W", "K"), ("X", "K")]
+
+    # Now F is permitted again!
+    sender.send_command("F")
+    assert sender.wait_for_ack() is AckResult.K
+
+
+def test_stray_k_with_nothing_pending_is_logged_and_ignored(
+    walled_6x6_config: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = FakeClock()
+    spy = RecordingTransport()
+    sender = BluetoothSender(
+        _bt_cfg(walled_6x6_config),
+        transport=spy,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    sender.connect()
+    assert sender.pending_acks == []
+
+    spy.rx_buffer.extend(b"K")
+    with caplog.at_level(logging.WARNING, logger="fire_robot.bluetooth"):
+        events = sender.read_response()
+    assert events == [AckResult.K]
+    assert sender.pending_acks == []
+    assert "unmatched/stray 'K'" in caplog.text
+
+
+def test_f_rejected_while_x_is_pending(walled_6x6_config: dict[str, Any]) -> None:
+    clock = FakeClock()
+    spy = RecordingTransport()
+    sender = BluetoothSender(
+        _bt_cfg(walled_6x6_config),
+        transport=spy,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    sender.connect()
+
+    sender.send_command("X")
+    assert sender.pending_acks == ["X"]
+    with pytest.raises(AckPendingError):
+        sender.send_command("F")
+    assert spy.written_chunks == [b"X"]
 
 
 def test_sender_pump_interlock_blocks_w_until_permitted_and_allows_x(
