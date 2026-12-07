@@ -73,9 +73,14 @@ Include `"schema_version": 1`. Required keys are never missing (use `null`, not 
 
 `action_state` enum (so Member 3 can build badges):
 
-`IDLE`, `PLANNING`, `NAVIGATING`, `ARRIVED`, `SPRAYING`, `SAFETY_HOLD`, `OBSTACLE_BLOCKED`, `COMPLETED`, `COMMUNICATION_ERROR`, plus **`PLANNING_ERROR`** (no reachable standoff / invalid input / robot not detected; distinguished by `error_code`).
+`IDLE`, `PLANNING`, `NAVIGATING`, `ARRIVED`, `SPRAYING`, `SAFETY_HOLD`, `OBSTACLE_BLOCKED`, `COMPLETED`, `COMMUNICATION_ERROR`, plus **`PLANNING_ERROR`** (no reachable standoff / invalid input / robot not detected / config error / internal error; distinguished by `error_code`).
+
+- **Returned directly by `navigation.planner.compute_decision` (M4):** `IDLE`, `NAVIGATING`, `ARRIVED`, `SPRAYING`, `SAFETY_HOLD`, `COMPLETED`, `PLANNING_ERROR`.
+- **Owned by `controller/state_machine.py` (M7):** `PLANNING`, `OBSTACLE_BLOCKED`, `COMMUNICATION_ERROR`.
 
 `ARRIVED` means the robot is at the standoff cell **and** its heading faces the fire. Reaching an adjacent cell is not enough. When a standoff cell is 4-adjacent to more than one cell of the selected fire cluster, the face-the-fire tie-break selects the adjacent fire cell requiring the **fewest 90-degree turns** from the robot's arrival heading, breaking ties by **smallest `(row, col)`** of the fire cell.
+
+**Pump authority rule:** in `ARRIVED` (when `water_allowed` is `true` and `context.pump_on` is `false`), `compute_decision` suggests `next_command = "W"`. However, the controller's centralized **pump interlock** (M7) has the final say before any `W` byte is ever sent over Bluetooth. When `water_allowed` is `false`, `compute_decision` never outputs `"W"` in `next_command` or `commands_queue`.
 
 ### Fire cluster object & multi-zone rule
 
@@ -93,9 +98,23 @@ Each entry in `fire_clusters`, `unreachable_clusters`, and `selected_fire_cluste
 - `cluster.water_allowed` is the logical **AND** of `water_allowed` across every zone its cells touch (if any cell touches a `water_allowed: false` zone, water is forbidden for the entire cluster).
 - `cluster.zone` is the touched zone with the **highest `weight`**; ties are broken **alphabetically** by zone name.
 
+### Planner `context` parameter (optional keys)
+
+`compute_decision(vision_state, config=None, context=None)` accepts an optional `context` dictionary from the controller:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `pump_on` | `bool` | `false` | Whether the water pump is currently active (`ARRIVED` vs `SPRAYING`, and `"X"` shutoff when fire clears or water is forbidden) |
+| `moving` | `bool` | `false` | Whether a movement command is currently active (`"S"` on `ROBOT_NOT_DETECTED` or `SAFETY_HOLD`) |
+| `flame_confirmed` | `bool` | `false` | Echoed into `decision["flame_confirmed"]` |
+| `blocked_cells` | `list[[row, col]]` | `[]` | Extra cells treated as blocked during BFS (used after obstacle `O` events) |
+| `last_ack` | `str \| null` | `null` | Echoed into `decision["last_ack"]` |
+| `timestamp` | `str \| null` | `null` | Echoed into `decision["timestamp"]` (the pure planner never reads the wall clock; the controller populates it in M7) |
+| `bluetooth_connected` | `bool` | `false` | Echoed into `decision["bluetooth_connected"]` |
+
 `error_code` enum:
 
-`INVALID_INPUT`, `ROBOT_NOT_DETECTED`, `ROBOT_IN_FIRE_CELL`, `NO_REACHABLE_STANDOFF`, `CONFIG_ERROR`, `ACK_TIMEOUT`, `BT_DISCONNECTED`, `OBSTACLE`.
+`INVALID_INPUT`, `ROBOT_NOT_DETECTED`, `ROBOT_IN_FIRE_CELL`, `NO_REACHABLE_STANDOFF`, `CONFIG_ERROR`, `ACK_TIMEOUT`, `BT_DISCONNECTED`, `OBSTACLE`, `INTERNAL_ERROR`.
 
 State-file writing is **atomic** (write a temp file in the same directory, then `os.replace`) so the dashboard never reads half a file. A failed write is logged and does not crash the main loop.
 

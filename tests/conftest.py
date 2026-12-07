@@ -136,3 +136,99 @@ def walled_5x5_grid(
 ) -> Grid:
     """5x5 ``Grid`` built from plain matrix + zones with real walls."""
     return Grid.from_matrix(walled_5x5_matrix, zones=walled_5x5_zones)
+
+
+@pytest.fixture
+def walled_6x6_config(
+    walled_6x6_matrix: list[list[int]],
+    walled_6x6_zones: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Complete planner config using the hand-made walled 6x6 grid (MOCK test data)."""
+    return {
+        "_status": "EXAMPLE_UNAPPROVED - MOCK TEST FIXTURE",
+        "grid": {
+            "size": 6,
+            "cell_cm": 25,
+            "walls": walled_6x6_matrix,
+        },
+        "zones": walled_6x6_zones,
+        "priority": {
+            "_status": "EXAMPLE_UNAPPROVED",
+            "w1": 3.0,
+            "w2": 2.0,
+            "w3": 1.0,
+        },
+        "navigation": {
+            "approach_when_water_forbidden": False,
+            "skip_water_forbidden_if_alternatives": False,
+            "min_fire_conf": 0.0,
+        },
+        "controller": {
+            "settle_time_s": 0.5,
+            "robot_lost_grace_frames": 3,
+            "max_obstacle_replans": 3,
+            "tick_interval_s": 0.5,
+        },
+        "bluetooth": {
+            "enabled": True,
+            "mock": True,
+            "port": "COM5",
+            "baudrate": 9600,
+            "timeout": 1,
+            "write_timeout": 1,
+            "ack_timeout_s": {"F": 6, "L": 4, "R": 4, "S": 2, "W": 2, "X": 2},
+        },
+        "vision": {"source": "mock", "scenario": "one_fire"},
+        "output": {
+            "state_path": "shared/state.json",
+            "mirror_path": "outputs/navigation_state.json",
+        },
+    }
+
+
+@pytest.fixture
+def walled_5x5_config(
+    walled_5x5_matrix: list[list[int]],
+    walled_5x5_zones: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Complete planner config using the hand-made walled 5x5 grid (MOCK test data)."""
+    return {
+        "_status": "EXAMPLE_UNAPPROVED - MOCK TEST FIXTURE",
+        "grid": {
+            "size": 5,
+            "cell_cm": 30,
+            "walls": walled_5x5_matrix,
+        },
+        "zones": walled_5x5_zones,
+        "priority": {
+            "_status": "EXAMPLE_UNAPPROVED",
+            "w1": 3.0,
+            "w2": 2.0,
+            "w3": 1.0,
+        },
+        "navigation": {
+            "approach_when_water_forbidden": False,
+            "skip_water_forbidden_if_alternatives": False,
+            "min_fire_conf": 0.0,
+        },
+        "controller": {
+            "settle_time_s": 0.5,
+            "robot_lost_grace_frames": 3,
+            "max_obstacle_replans": 3,
+            "tick_interval_s": 0.5,
+        },
+        "bluetooth": {
+            "enabled": True,
+            "mock": True,
+            "port": "COM5",
+            "baudrate": 9600,
+            "timeout": 1,
+            "write_timeout": 1,
+            "ack_timeout_s": {"F": 6, "L": 4, "R": 4, "S": 2, "W": 2, "X": 2},
+        },
+        "vision": {"source": "mock", "scenario": "one_fire"},
+        "output": {
+            "state_path": "shared/state.json",
+            "mirror_path": "outputs/navigation_state.json",
+        },
+    }

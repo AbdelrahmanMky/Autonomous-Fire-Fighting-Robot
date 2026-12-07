@@ -1,4 +1,10 @@
-"""Path planning. ``compute_decision`` is exported here in M4.
+"""Navigation package public API (`compute_decision`).
 
-This package stays free of serial I/O and file I/O.
+This package stays free of serial I/O and runtime file writes.
 """
+
+from __future__ import annotations
+
+from navigation.planner import compute_decision
+
+__all__ = ["compute_decision"]
