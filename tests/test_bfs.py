@@ -1,7 +1,7 @@
 """Unit and property-style tests for ``navigation/pathfinding.py`` (M2).
 
 All tests use hand-made walled 5x5 and 6x6 grids rather than the all-free
-example config.
+example config. Each scenario has a dedicated test function.
 """
 
 from __future__ import annotations
@@ -28,19 +28,15 @@ def test_bfs_straight_line_on_walled_grid(walled_6x6_grid: Grid) -> None:
 
 def test_bfs_around_walls(walled_6x6_grid: Grid) -> None:
     # (0, 1) to (0, 3): direct E step (0, 2) and (1, 2) are walls!
-    # Must route down col 0 to row 2, across row 2, and up col 3.
     path = bfs_path(walled_6x6_grid, (0, 1), (0, 3))
     assert path is not None
     assert path[0] == Cell(0, 1)
     assert path[-1] == Cell(0, 3)
-    # Shortest possible route is:
-    # (0,1)->(0,0)->(1,0)->(2,0)->(2,1)->(2,2)->(2,3)->(1,3)->(0,3) = 8 steps (9 cells)
     assert len(path) == 9
     assert all(walled_6x6_grid.is_free(cell) for cell in path)
 
 
 def test_bfs_shortest_among_multiple_routes() -> None:
-    # Hand-made 6x6 grid with a short corridor (4 steps) and a long detour (8 steps).
     matrix = [
         [0, 0, 0, 0, 0, 0],
         [0, 1, 1, 1, 1, 0],
@@ -50,9 +46,6 @@ def test_bfs_shortest_among_multiple_routes() -> None:
         [0, 0, 0, 0, 0, 0],
     ]
     grid = Grid.from_matrix(matrix)
-    # From (0, 0) to (4, 2):
-    # Route A (via col 0 -> row 2 -> col 2): (0,0)->(1,0)->(2,0)->(2,1)->(2,2)->(3,2)->(4,2) = 6 steps
-    # Route B (around top to col 5 -> row 4): (0,0)->...->(0,5)->(1,5)->(2,5)->(2,4)->(3,4)->(4,4)->(4,3)->(4,2) = 12 steps
     path = bfs_path(grid, (0, 0), (4, 2))
     assert path == [
         Cell(0, 0),
@@ -79,40 +72,50 @@ def test_bfs_unreachable_enclosed_cell() -> None:
         [0, 1, 1, 1, 0],
         [0, 0, 0, 0, 0],
     ]
-    # (0, 4) is completely walled off by (0, 3) and (1, 4).
     grid = Grid.from_matrix(matrix)
     assert bfs_path(grid, (0, 0), (0, 4)) is None
     dist = bfs_distance_map(grid, (0, 0))
     assert Cell(0, 4) not in dist
 
 
-def test_bfs_invalid_start_or_goal_wall_fire_oob(walled_6x6_grid: Grid) -> None:
+def test_bfs_start_on_wall(walled_6x6_grid: Grid) -> None:
+    # (0, 2) is a wall cell on walled_6x6_grid.
+    assert walled_6x6_grid.is_wall((0, 2))
+    assert bfs_distance_map(walled_6x6_grid, (0, 2)) == {}
+    assert bfs_path(walled_6x6_grid, (0, 2), (0, 0)) is None
+    assert bfs_path(walled_6x6_grid, (0, 2), (0, 2)) is None
+
+
+def test_bfs_start_on_fire(walled_6x6_grid: Grid) -> None:
     fires = [Cell(2, 3), Cell(3, 3)]
-
-    # Start on wall -> empty map and None path (no exception)
-    assert bfs_distance_map(walled_6x6_grid, (0, 2), fires) == {}
-    assert bfs_path(walled_6x6_grid, (0, 2), (0, 0), fires) is None
-    assert bfs_path(walled_6x6_grid, (0, 2), (0, 2), fires) is None
-
-    # Start on fire -> empty map and None path (no exception)
     assert bfs_distance_map(walled_6x6_grid, (2, 3), fires) == {}
     assert bfs_path(walled_6x6_grid, (2, 3), (0, 0), fires) is None
     assert bfs_path(walled_6x6_grid, (2, 3), (2, 3), fires) is None
 
-    # Start out of bounds -> empty map and None path (no exception)
-    assert bfs_distance_map(walled_6x6_grid, (-1, 0), fires) == {}
-    assert bfs_distance_map(walled_6x6_grid, (6, 2), fires) == {}
-    assert bfs_path(walled_6x6_grid, (-1, 0), (0, 0), fires) is None
-    assert bfs_path(walled_6x6_grid, (0, 6), (0, 0), fires) is None
 
-    # Goal on fire, wall, or OOB -> None
+def test_bfs_start_out_of_bounds(walled_6x6_grid: Grid) -> None:
+    assert bfs_distance_map(walled_6x6_grid, (-1, 0)) == {}
+    assert bfs_distance_map(walled_6x6_grid, (0, -1)) == {}
+    assert bfs_distance_map(walled_6x6_grid, (6, 2)) == {}
+    assert bfs_distance_map(walled_6x6_grid, (2, 6)) == {}
+    assert bfs_path(walled_6x6_grid, (-1, 0), (0, 0)) is None
+    assert bfs_path(walled_6x6_grid, (0, 6), (0, 0)) is None
+
+
+def test_bfs_goal_on_fire(walled_6x6_grid: Grid) -> None:
+    fires = [Cell(2, 3)]
     assert bfs_path(walled_6x6_grid, (0, 0), (2, 3), fires) is None
-    assert bfs_path(walled_6x6_grid, (0, 0), (0, 2), fires) is None
-    assert bfs_path(walled_6x6_grid, (0, 0), (6, 0), fires) is None
+    dist = bfs_distance_map(walled_6x6_grid, (0, 0), fires)
+    assert Cell(2, 3) not in dist
+
+
+def test_bfs_goal_on_wall_or_out_of_bounds(walled_6x6_grid: Grid) -> None:
+    assert bfs_path(walled_6x6_grid, (0, 0), (0, 2)) is None
+    assert bfs_path(walled_6x6_grid, (0, 0), (6, 0)) is None
+    assert bfs_path(walled_6x6_grid, (0, 0), (-1, 0)) is None
 
 
 def test_fire_cells_blocking_corridor_forces_reroute(walled_6x6_grid: Grid) -> None:
-    # Without fire at (2, 2), path from (2, 0) to (2, 4) goes straight E (4 steps).
     direct = bfs_path(walled_6x6_grid, (2, 0), (2, 4), blocked=[])
     assert direct == [
         Cell(2, 0),
@@ -122,8 +125,6 @@ def test_fire_cells_blocking_corridor_forces_reroute(walled_6x6_grid: Grid) -> N
         Cell(2, 4),
     ]
 
-    # With fire at (2, 2), row 2 is blocked at col 2, AND col 1 has walls at (3,1),(4,1),
-    # so robot must route down col 0 to row 5 and back up col 2/3!
     rerouted = bfs_path(walled_6x6_grid, (2, 0), (2, 4), blocked=[(2, 2)])
     assert rerouted is not None
     assert Cell(2, 2) not in rerouted
@@ -132,11 +133,7 @@ def test_fire_cells_blocking_corridor_forces_reroute(walled_6x6_grid: Grid) -> N
     assert rerouted[-1] == Cell(2, 4)
 
 
-def test_bfs_on_5x5_and_6x6_and_boundaries(
-    walled_5x5_grid: Grid,
-    walled_6x6_grid: Grid,
-) -> None:
-    # 5x5: (0, 0) to (0, 4) must route around wall column (0,1),(1,1) through row 2.
+def test_bfs_on_5x5_grid(walled_5x5_grid: Grid) -> None:
     path_5x5 = bfs_path(walled_5x5_grid, (0, 0), (0, 4))
     assert path_5x5 == [
         Cell(0, 0),
@@ -149,9 +146,16 @@ def test_bfs_on_5x5_and_6x6_and_boundaries(
         Cell(0, 3),
         Cell(0, 4),
     ]
-    # Cell (5, 0) is OOB on 5x5, valid on 6x6.
     assert bfs_path(walled_5x5_grid, (0, 0), (5, 0)) is None
-    assert bfs_path(walled_6x6_grid, (0, 0), (5, 0)) is not None
+
+
+def test_bfs_on_6x6_grid_and_boundaries(walled_6x6_grid: Grid) -> None:
+    # Traverse from South-West corner (5, 0) to North-East corner (0, 5) along arena borders.
+    path_6x6 = bfs_path(walled_6x6_grid, (5, 0), (0, 5))
+    assert path_6x6 is not None
+    assert path_6x6[0] == Cell(5, 0)
+    assert path_6x6[-1] == Cell(0, 5)
+    assert bfs_path(walled_6x6_grid, (5, 0), (6, 0)) is None
 
 
 def test_proof_of_shortest_path_matches_distance_map(
@@ -190,32 +194,29 @@ def test_bfs_determinism_100_runs(walled_6x6_grid: Grid) -> None:
         assert bfs_path(walled_6x6_grid, (5, 0), (1, 5), fires) == baseline_path
 
 
-def test_path_turn_count_all_headings_straight_90_and_180() -> None:
-    # Empty or single-cell path -> 0 turns for every heading.
+def test_path_turn_count_all_four_headings() -> None:
     for h in Heading:
         assert path_turn_count([], h) == 0
         assert path_turn_count([Cell(2, 2)], h) == 0
 
-    # Single step N from (2, 2) -> (1, 2) tested from all 4 initial headings:
     north_step = [Cell(2, 2), Cell(1, 2)]
-    assert path_turn_count(north_step, Heading.N) == 0  # straight
-    assert path_turn_count(north_step, Heading.E) == 1  # 90° L
-    assert path_turn_count(north_step, Heading.W) == 1  # 90° R
-    assert path_turn_count(north_step, Heading.S) == 2  # 180° reversal
+    assert path_turn_count(north_step, Heading.N) == 0
+    assert path_turn_count(north_step, Heading.E) == 1
+    assert path_turn_count(north_step, Heading.W) == 1
+    assert path_turn_count(north_step, Heading.S) == 2
 
-    # Straight multi-step line -> 0 turns when aligned, 2 turns when 180° opposite.
+
+def test_path_turn_count_straight_90_and_180_cases() -> None:
     east_line = [Cell(2, 0), Cell(2, 1), Cell(2, 2), Cell(2, 3)]
-    assert path_turn_count(east_line, "E") == 0
-    assert path_turn_count(east_line, "W") == 2
-    assert path_turn_count(east_line, "N") == 1
-    assert path_turn_count(east_line, "S") == 1
+    assert path_turn_count(east_line, "E") == 0  # straight
+    assert path_turn_count(east_line, "N") == 1  # single 90° turn
+    assert path_turn_count(east_line, "S") == 1  # single 90° turn
+    assert path_turn_count(east_line, "W") == 2  # 180° turn counts as 2
 
-    # L-shaped path: (2,0)->(1,0)->(1,1) (step N, then step E)
     l_path = [Cell(2, 0), Cell(1, 0), Cell(1, 1)]
-    assert path_turn_count(l_path, Heading.N) == 1  # straight N, then 90° R to E
-    assert path_turn_count(l_path, Heading.S) == 3  # 180° (2) to N, then 90° (1) to E
+    assert path_turn_count(l_path, Heading.N) == 1
+    assert path_turn_count(l_path, Heading.S) == 3
 
-    # Non-adjacent cells in path must raise ValueError.
     with pytest.raises(ValueError, match="not orthogonally adjacent"):
         path_turn_count([Cell(0, 0), Cell(0, 2)], Heading.E)
 
