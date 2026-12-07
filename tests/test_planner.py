@@ -615,6 +615,94 @@ def test_bad_config_and_translation_internal_error_handling(
     assert d_trans_err["error_code"] == "INTERNAL_ERROR"
 
 
+def test_pump_off_command_x_on_every_planning_error_code(
+    walled_6x6_config: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    valid_vision = {
+        "status": "FIRE",
+        "fire_cells": [{"row": 2, "col": 3, "conf": 0.95}],
+        "robot": {"detected": True, "row": 5, "col": 0, "heading": "N"},
+    }
+
+    # 1. ROBOT_NOT_DETECTED (pump_on False vs True, including moving=True priority)
+    v_no_robot = {
+        "status": "FIRE",
+        "fire_cells": [{"row": 2, "col": 3, "conf": 0.95}],
+        "robot": {"detected": False},
+    }
+    d_rn_off = compute_decision(v_no_robot, walled_6x6_config, {"pump_on": False})
+    d_rn_on = compute_decision(
+        v_no_robot,
+        walled_6x6_config,
+        {"pump_on": True, "moving": True},
+    )
+    assert d_rn_off["error_code"] == "ROBOT_NOT_DETECTED"
+    assert d_rn_off["next_command"] is None
+    assert d_rn_on["error_code"] == "ROBOT_NOT_DETECTED"
+    assert d_rn_on["next_command"] == "X"
+
+    # 2. INVALID_INPUT (pump_on False vs True)
+    d_inv_off = compute_decision({"status": "BAD"}, walled_6x6_config, {"pump_on": False})
+    d_inv_on = compute_decision({"status": "BAD"}, walled_6x6_config, {"pump_on": True})
+    assert d_inv_off["error_code"] == "INVALID_INPUT"
+    assert d_inv_off["next_command"] is None
+    assert d_inv_on["error_code"] == "INVALID_INPUT"
+    assert d_inv_on["next_command"] == "X"
+
+    # 3. NO_REACHABLE_STANDOFF (pump_on False vs True, including moving=True)
+    cfg_enclosed = copy.deepcopy(walled_6x6_config)
+    cfg_enclosed["grid"]["walls"][0][4] = 1
+    cfg_enclosed["grid"]["walls"][1][5] = 1
+    cfg_enclosed["zones"]["electrical_room"]["cells"] = [[0, 5]]
+    v_enclosed = {
+        "status": "FIRE",
+        "fire_cells": [{"row": 0, "col": 5, "conf": 0.98}],
+        "robot": {"detected": True, "row": 5, "col": 0, "heading": "N"},
+    }
+    d_nrs_off = compute_decision(v_enclosed, cfg_enclosed, {"pump_on": False})
+    d_nrs_on = compute_decision(
+        v_enclosed,
+        cfg_enclosed,
+        {"pump_on": True, "moving": True},
+    )
+    assert d_nrs_off["error_code"] == "NO_REACHABLE_STANDOFF"
+    assert d_nrs_off["next_command"] is None
+    assert d_nrs_on["error_code"] == "NO_REACHABLE_STANDOFF"
+    assert d_nrs_on["next_command"] == "X"
+
+    # 4. CONFIG_ERROR (pump_on False vs True)
+    d_cfg_off = compute_decision(valid_vision, {"grid": "bad"}, {"pump_on": False})
+    d_cfg_on = compute_decision(valid_vision, {"grid": "bad"}, {"pump_on": True})
+    assert d_cfg_off["error_code"] == "CONFIG_ERROR"
+    assert d_cfg_off["next_command"] is None
+    assert d_cfg_on["error_code"] == "CONFIG_ERROR"
+    assert d_cfg_on["next_command"] == "X"
+
+    # 5. INTERNAL_ERROR (pump_on False vs True, both TranslationError and unexpected Exception)
+    def boom_translate(*_a: Any, **_kw: Any) -> Any:
+        raise TranslationError("synthetic translation error")
+
+    monkeypatch.setattr(planner_mod, "translate_path", boom_translate)
+    d_int_off = compute_decision(valid_vision, walled_6x6_config, {"pump_on": False})
+    d_int_on = compute_decision(valid_vision, walled_6x6_config, {"pump_on": True})
+    assert d_int_off["error_code"] == "INTERNAL_ERROR"
+    assert d_int_off["next_command"] is None
+    assert d_int_on["error_code"] == "INTERNAL_ERROR"
+    assert d_int_on["next_command"] == "X"
+
+    def boom_runtime(*_a: Any, **_kw: Any) -> Any:
+        raise RuntimeError("unexpected bug")
+
+    monkeypatch.setattr(planner_mod, "cluster_fires", boom_runtime)
+    d_crash_off = compute_decision(valid_vision, walled_6x6_config, {"pump_on": False})
+    d_crash_on = compute_decision(valid_vision, walled_6x6_config, {"pump_on": True})
+    assert d_crash_off["error_code"] == "INTERNAL_ERROR"
+    assert d_crash_off["next_command"] is None
+    assert d_crash_on["error_code"] == "INTERNAL_ERROR"
+    assert d_crash_on["next_command"] == "X"
+
+
 def test_all_four_headings_and_5x5_and_6x6_configs(
     walled_5x5_config: dict[str, Any],
     walled_5x5_grid: Grid,

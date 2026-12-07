@@ -123,12 +123,14 @@ def compute_decision(
         errors are logged and return ``PLANNING_ERROR`` with ``INTERNAL_ERROR``.
     """
     safe_ctx = _salvage_context_for_fallback(context)
+    err_pump_cmd = Command.X.value if safe_ctx.pump_on else None
     try:
         return _compute_decision_impl(vision_state, config, context)
     except _InvalidInputError as exc:
         return _build_base_decision(
             safe_ctx,
             action_state=ActionState.PLANNING_ERROR,
+            next_command=err_pump_cmd,
             error_code=ErrorCode.INVALID_INPUT,
             error_message=str(exc),
         ).to_dict()
@@ -136,6 +138,7 @@ def compute_decision(
         return _build_base_decision(
             safe_ctx,
             action_state=ActionState.PLANNING_ERROR,
+            next_command=err_pump_cmd,
             error_code=ErrorCode.CONFIG_ERROR,
             error_message=str(exc),
         ).to_dict()
@@ -144,6 +147,7 @@ def compute_decision(
         return _build_base_decision(
             safe_ctx,
             action_state=ActionState.PLANNING_ERROR,
+            next_command=err_pump_cmd,
             error_code=ErrorCode.INTERNAL_ERROR,
             error_message=f"Internal planner error: {exc}",
         ).to_dict()
@@ -201,8 +205,14 @@ def _compute_decision_impl(
         )
 
     # Step 2: Robot not detected (detected=false or 'robot' key absent).
+    # If pump_on is active, "X" takes priority over "S"; when moving is also true,
+    # the controller (M7) sends "S" before "X" without needing a second schema key.
     if not vision.robot_detected or vision.robot_cell is None or vision.robot_heading is None:
-        next_cmd = Command.S.value if ctx.moving else None
+        next_cmd = (
+            Command.X.value
+            if ctx.pump_on
+            else (Command.S.value if ctx.moving else None)
+        )
         return _build_base_decision(
             ctx,
             action_state=ActionState.PLANNING_ERROR,
@@ -306,6 +316,7 @@ def _compute_decision_impl(
         return _build_base_decision(
             ctx,
             action_state=ActionState.PLANNING_ERROR,
+            next_command=Command.X.value if ctx.pump_on else None,
             water_allowed=None,
             robot_position=robot_pos_list,
             robot_heading=robot_heading_str,

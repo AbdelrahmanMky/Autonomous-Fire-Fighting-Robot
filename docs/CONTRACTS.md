@@ -80,7 +80,7 @@ Include `"schema_version": 1`. Required keys are never missing (use `null`, not 
 
 `ARRIVED` means the robot is at the standoff cell **and** its heading faces the fire. Reaching an adjacent cell is not enough. When a standoff cell is 4-adjacent to more than one cell of the selected fire cluster, the face-the-fire tie-break selects the adjacent fire cell requiring the **fewest 90-degree turns** from the robot's arrival heading, breaking ties by **smallest `(row, col)`** of the fire cell.
 
-**Pump authority rule:** in `ARRIVED` (when `water_allowed` is `true` and `context.pump_on` is `false`), `compute_decision` suggests `next_command = "W"`. However, the controller's centralized **pump interlock** (M7) has the final say before any `W` byte is ever sent over Bluetooth. When `water_allowed` is `false`, `compute_decision` never outputs `"W"` in `next_command` or `commands_queue`.
+**Pump authority & error shutoff rule:** in `ARRIVED` (when `water_allowed` is `true` and `context.pump_on` is `false`), `compute_decision` suggests `next_command = "W"`. However, the controller's centralized **pump interlock** (M7) has the final say before any `W` byte is ever sent over Bluetooth. When `water_allowed` is `false`, `compute_decision` never outputs `"W"` in `next_command` or `commands_queue`. Whenever `context.pump_on` is `true` and `compute_decision` returns `PLANNING_ERROR` (`ROBOT_NOT_DETECTED`, `INVALID_INPUT`, `NO_REACHABLE_STANDOFF`, `CONFIG_ERROR`, or `INTERNAL_ERROR`), `next_command` is set to `"X"` (`"X"` takes priority over `"S"` in the single `next_command` field; when `context.moving` is also `true`, the M7 controller must send `"S"` and `"X"`).
 
 ### Fire cluster object & multi-zone rule
 
