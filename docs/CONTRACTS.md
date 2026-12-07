@@ -41,7 +41,14 @@ Include `"schema_version": 1`. Required keys are never missing (use `null`, not 
   "timestamp": "2026-12-07T12:00:00+00:00",
   "action_state": "NAVIGATING",
   "selected_fire_zone": "food_court",
-  "selected_fire_cluster": {"id": 0, "cells": [[2,4],[2,5]], "size": 2, "zone": "food_court"},
+  "selected_fire_cluster": {
+    "id": 0,
+    "cells": [[2, 4], [2, 5]],
+    "size": 2,
+    "zone": "food_court",
+    "water_allowed": true,
+    "candidate_standoff_cells": [[1, 4], [1, 5], [2, 3], [3, 4], [3, 5]]
+  },
   "target_standoff_cell": [2, 3],
   "path": [[5,0],[4,0],[3,0],[2,0]],
   "next_command": "F",
@@ -69,6 +76,22 @@ Include `"schema_version": 1`. Required keys are never missing (use `null`, not 
 `IDLE`, `PLANNING`, `NAVIGATING`, `ARRIVED`, `SPRAYING`, `SAFETY_HOLD`, `OBSTACLE_BLOCKED`, `COMPLETED`, `COMMUNICATION_ERROR`, plus **`PLANNING_ERROR`** (no reachable standoff / invalid input / robot not detected; distinguished by `error_code`).
 
 `ARRIVED` means the robot is at the standoff cell **and** its heading faces the fire. Reaching an adjacent cell is not enough.
+
+### Fire cluster object & multi-zone rule
+
+Each entry in `fire_clusters`, `unreachable_clusters`, and `selected_fire_cluster` carries:
+
+- `id`: deterministic integer `0 .. k-1`, ordered by the cluster's smallest `(row, col)` cell.
+- `cells`: sorted `[row, col]` list of 4-connected valid fire cells (diagonals are **not** merged; duplicates are deduplicated; out-of-bounds and wall fire cells are dropped and reported in `warnings`).
+- `size`: `len(cells)`.
+- `zone`: config zone name or `"default"` (cells not listed in any named zone belong to `"default"`).
+- `water_allowed`: boolean indicating whether water may be sprayed on this cluster.
+- `candidate_standoff_cells`: sorted `[row, col]` list of free, in-bounds, non-fire cells 4-adjacent to any cell in `cells`.
+
+**Multi-zone rule (open question Q14):** when a 4-connected fire cluster touches cells in more than one zone (including `"default"`):
+
+- `cluster.water_allowed` is the logical **AND** of `water_allowed` across every zone its cells touch (if any cell touches a `water_allowed: false` zone, water is forbidden for the entire cluster).
+- `cluster.zone` is the touched zone with the **highest `weight`**; ties are broken **alphabetically** by zone name.
 
 `error_code` enum:
 

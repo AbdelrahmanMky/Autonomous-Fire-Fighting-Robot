@@ -28,19 +28,19 @@ Checkbox convention: `[ ]` = open, `[x]` = Done (or explicitly closed as blocked
 
 | Item | State |
 |------|--------|
-| Milestone | **M0 complete.** M1 has not started. |
-| Project directory | Scaffold, contracts, example config, loader, models, config tests. No planner, Bluetooth I/O, or controller yet. |
-| `pytest -q` | **29 passed in 0.18s** (2026-12-07, `.venv`, exit code 0). Output below. |
+| Milestone | **M1 complete** (M0–M1 done). M2 has not started. |
+| Project directory | Scaffold, contracts, example config, loader, models, `navigation/grid.py`, `navigation/clustering.py`, and M0–M1 unit tests. No pathfinding, priority, planner, Bluetooth I/O, or controller yet. |
+| `pytest -q` | **53 passed in 0.15s** (2026-12-07, `.venv`, exit code 0). Output below. |
 | Physical robot / real BT | **Not verified.** This run used no hardware. |
 | This checklist approval | Approved, including the six extra test-matrix rows below. |
 
-### M0 `pytest -q` output
+### M1 `pytest -q` output
 
 Command: `.\.venv\Scripts\python.exe -m pytest -q`
 
 ```
-.............................                                            [100%]
-29 passed in 0.18s
+.....................................................                    [100%]
+53 passed in 0.15s
 ```
 
 ---
@@ -49,11 +49,11 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q`
 
 | ID | Requirement | Source | Milestone | Acceptance note | Status |
 |----|-------------|--------|-----------|-----------------|--------|
-| R1 | Grid is 5×5 (30 cm cells) or 6×6 (25 cm cells), arena 150×150 cm | Tech p2, Playbook p1 | M1 | Grid supports both sizes; cell_cm matches size | [ ] Not started |
-| R2 | Coordinates `[row, col]`, `[0,0]` = top-left = North-West | Playbook Rule 1 | M1 | Documented + enforced in Grid helpers | [ ] Not started |
-| R3 | Headings `N/E/S/W` (N = up, E = right, S = down, W = left) | Playbook Rule 1 | M1 | Heading enum + rotation/step helpers | [ ] Not started |
-| R4 | Wall matrix `0 = free`, `1 = wall`; zones `electrical_room`, `food_court`, `main_exit` in `shared/config.json` | Playbook Rule 2 | M0 (schema), M1 (model) | Config schema + Grid/zone assignment | [ ] In progress — M0 schema and loader done (`EXAMPLE_UNAPPROVED`); Grid zone assignment is M1 |
-| R5 | Connected-components clustering of adjacent fire cells | Playbook M2 step 1 | M1 | 4-dir only; diagonals not merged; deterministic IDs | [ ] Not started |
+| R1 | Grid is 5×5 (30 cm cells) or 6×6 (25 cm cells), arena 150×150 cm | Tech p2, Playbook p1 | M1 | Grid supports both sizes; cell_cm matches size | [x] Done — `navigation/grid.py` + `tests/test_grid.py` |
+| R2 | Coordinates `[row, col]`, `[0,0]` = top-left = North-West | Playbook Rule 1 | M1 | Documented + enforced in Grid helpers | [x] Done — `navigation/grid.py` + `tests/test_grid.py` |
+| R3 | Headings `N/E/S/W` (N = up, E = right, S = down, W = left) | Playbook Rule 1 | M1 | Heading enum + rotation/step helpers | [x] Done — `Heading` + `step`/`turn_left`/`turn_right`/`direction_between` tested |
+| R4 | Wall matrix `0 = free`, `1 = wall`; zones `electrical_room`, `food_court`, `main_exit` in `shared/config.json` | Playbook Rule 2 | M0 (schema), M1 (model) | Config schema + Grid/zone assignment | [x] Done — M0 schema/loader (`EXAMPLE_UNAPPROVED`) + M1 `Grid` zone lookup & multi-zone rule |
+| R5 | Connected-components clustering of adjacent fire cells | Playbook M2 step 1 | M1 | 4-dir only; diagonals not merged; deterministic IDs | [x] Done — `navigation/clustering.py` + `tests/test_clustering.py` |
 | R6 | `Priority = w1·Zone_Weight + w2·Fire_Size − w3·BFS_Distance`, pick highest | Tech p2, Playbook M2 step 2 | M2 | Deterministic tie-breaks; unreachable excluded | [ ] Not started |
 | R7 | Safe standoff = nearest free corridor cell adjacent to the fire; never enter flames | Playbook M2 step 3 | M2 | Path never contains fire/wall/OOB cells | [ ] Not started |
 | R8 | `water_allowed == false` → `action_state = "SAFETY_HOLD"`, never send `W` | Playbook M2 step 3 | M4 | Planner + controller + sender interlock | [ ] Not started |
@@ -130,10 +130,10 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 
 | Acceptance | Status |
 |------------|--------|
-| `navigation/grid.py`, `navigation/clustering.py` + tests | [ ] Not started |
-| 4-dir adjacency verified; diagonals **not** merged | [ ] Not started |
-| Zone assignment; 5×5 and 6×6 | [ ] Not started |
-| Deterministic cluster IDs | [ ] Not started |
+| `navigation/grid.py`, `navigation/clustering.py` + tests | [x] Done — `tests/test_grid.py` and `tests/test_clustering.py` |
+| 4-dir adjacency verified; diagonals **not** merged | [x] Done |
+| Zone assignment; 5×5 and 6×6 | [x] Done — incl. multi-zone rule (AND `water_allowed`, max `weight`, alphabetical tie-break) |
+| Deterministic cluster IDs | [x] Done — ordered by smallest `(row, col)` cell, verified 100× |
 
 ### M2 — Pathfinding, standoff, priority
 
@@ -216,7 +216,7 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 
 | Test topic | Status |
 |------------|--------|
-| Clustering | [ ] Not started |
+| Clustering | [x] Done — M1 `tests/test_clustering.py` |
 | Multi-fire priority | [ ] Not started |
 | BFS shortest path | [ ] Not started |
 | Blocked corridors | [ ] Not started |
@@ -233,13 +233,13 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 | Timeout | [ ] Not started |
 | Pump interlock | [ ] Not started |
 | Full E2E | [ ] Not started |
-| Determinism | [ ] Not started |
+| Determinism | [ ] In progress — M1 clustering 100× determinism tested; M2 priority/BFS determinism still pending |
 | Config validation | [x] Done — M0 `tests/test_config_loader.py` (29 passed) |
 | Atomic state write | [ ] Not started |
 | `W1`/`W0` rejected | [ ] Not started — `Command.parse` rejects them; sender-level rejection is still M5 / S9 |
-| 5×5 and 6×6 | [ ] Not started — loader accepts both sizes; Grid behavior is M1 |
+| 5×5 and 6×6 | [x] Done — M0 loader + M1 `tests/test_grid.py` & `tests/test_clustering.py` |
 | Fire on robot cell | [ ] Not started |
-| Fire on wall | [ ] Not started |
+| Fire on wall | [ ] In progress — M1 clustering drops wall fire cells with warning; M4 planner scenario still pending |
 | `ARRIVED` only when at standoff AND facing fire | [ ] Not started |
 | `SAFE` / `SMOKE` status → no dispatch | [ ] Not started |
 | `robot_lost_grace_frames` behavior | [ ] Not started |
@@ -249,7 +249,7 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 
 ---
 
-## Open questions (Q1–Q13)
+## Open questions (Q1–Q14)
 
 Defaults below are what Member 2 will implement until the team answers. Status = unanswered by the team (do not silently treat defaults as final team decisions).
 
@@ -261,6 +261,7 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 | Q2 | If highest-priority fire is electrical (no water), hold forever or fight next water-allowed fire? | Spec-literal `SAFETY_HOLD`; config flags exist to change | [ ] Unanswered by team |
 | Q3 | Dashboard reads `shared/state.json` or an API? Extra fields beyond schema v1? | JSON file, schema v1 | [ ] Unanswered by team |
 | Q4 | Real priority weights and zone weights? | Example, unapproved | [ ] Unanswered by team |
+| Q14 | Multi-zone fire cluster `zone` and `water_allowed` rule? | `water_allowed` = AND across touched zones; `zone` = highest weight (tie → alphabetical); unassigned = `"default"` | [ ] Unanswered by team |
 
 ### For Member 1
 
@@ -297,7 +298,7 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 | `python main.py --scenario one_fire --mock-bt` runs closed-loop to `COMPLETED` and writes a valid state file | [ ] Not started |
 | Every safety invariant (S1–S11) has at least one test | [ ] Not started |
 | No hardware needed for any test | [ ] Not started |
-| Open questions documented; every assumption labeled | [ ] In progress — `docs/OPEN_QUESTIONS.md` written in M0; Q1–Q13 still unanswered by the team |
+| Open questions documented; every assumption labeled | [ ] In progress — `docs/OPEN_QUESTIONS.md` updated through M1 (Q1–Q14); still unanswered by the team |
 | README accurate: nothing claimed that wasn’t run | [ ] Not started |
 | Physical robot **not** claimed to work | [x] Policy in force (no hardware verification claimed) |
 
@@ -316,4 +317,4 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 
 ---
 
-*M0 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M1** only.*
+*M1 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M2** only.*

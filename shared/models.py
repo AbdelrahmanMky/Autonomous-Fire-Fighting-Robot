@@ -147,13 +147,13 @@ class AckResult(str, Enum):
     TIMEOUT = "TIMEOUT"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)
 class Cell:
     """One grid coordinate. Row 0, column 0 is the North-West corner.
 
-    Inputs are the row and column indexes. There is no bounds check here;
-    ``Grid`` (M1) owns the map. Failure behavior: frozen, so assignment raises
-    ``FrozenInstanceError``.
+    Ordered lexicographically by ``(row, col)``. Inputs are the row and column
+    indexes. There is no bounds check here; ``Grid`` (M1) owns the map.
+    Failure behavior: frozen, so assignment raises ``FrozenInstanceError``.
     """
 
     row: int
@@ -169,18 +169,40 @@ class Cell:
         return [self.row, self.col]
 
 
+@dataclass(frozen=True)
+class ZoneInfo:
+    """Metadata for a named arena zone or the ``"default"`` fallback zone.
+
+    Inputs:
+        name: zone identifier (e.g. ``"electrical_room"`` or ``"default"``).
+        weight: priority weight assigned to fires in this zone.
+        water_allowed: whether water spraying is permitted in this zone.
+    Failure behavior:
+        Frozen dataclass; mutation raises ``FrozenInstanceError``.
+    """
+
+    name: str
+    weight: float
+    water_allowed: bool
+
+
 @dataclass
 class FireCluster:
-    """A 4-connected group of fire cells assigned to one zone.
+    """A 4-connected group of fire cells with aggregated zone and standoff data.
 
-    ``size`` must equal the number of cells. ``zone`` is a config zone name
-    or ``"default"``.
+    ``size`` must equal ``len(cells)``. ``zone`` is a config zone name or
+    ``"default"`` (highest-weight touched zone, ties broken alphabetically).
+    ``water_allowed`` is the logical AND across all zones touched by ``cells``.
+    ``candidate_standoff_cells`` are sorted free, in-bounds, non-fire cells
+    4-adjacent to any cell in ``cells``.
     """
 
     id: int
     cells: list[Cell]
     size: int
     zone: str
+    water_allowed: bool = True
+    candidate_standoff_cells: list[Cell] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Reject a cluster whose declared size does not match its cells.
@@ -198,7 +220,8 @@ class FireCluster:
         """Serialize to the decision-schema cluster object.
 
         Inputs: none beyond this cluster.
-        Outputs: ``id``, ``cells`` as ``[row, col]`` lists, ``size``, and ``zone``.
+        Outputs: dict with ``id``, ``cells`` as ``[row, col]`` lists, ``size``,
+        ``zone``, ``water_allowed``, and ``candidate_standoff_cells``.
         Failure behavior: none.
         """
         return {
@@ -206,6 +229,10 @@ class FireCluster:
             "cells": [cell.as_list() for cell in self.cells],
             "size": self.size,
             "zone": self.zone,
+            "water_allowed": self.water_allowed,
+            "candidate_standoff_cells": [
+                cell.as_list() for cell in self.candidate_standoff_cells
+            ],
         }
 
 

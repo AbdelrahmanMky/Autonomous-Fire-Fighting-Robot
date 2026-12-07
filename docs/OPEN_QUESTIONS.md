@@ -46,6 +46,10 @@ Status of every question below: **unanswered by the team**.
 
 Score formula (not negotiated here): `w1·zone_weight + w2·fire_size − w3·bfs_distance`.
 
+### Q14. How should a fire cluster spanning multiple zones determine `zone` and `water_allowed`?
+
+**Default:** `cluster.water_allowed` is the logical **AND** of `water_allowed` over all zones touched by the cluster's cells (any cell in a `water_allowed: false` zone forbids water for the entire cluster). `cluster.zone` is the touched zone with the highest `weight`, with ties broken alphabetically by zone name. Free cells in no named zone use `"default"`.
+
 ---
 
 ## For Member 1
