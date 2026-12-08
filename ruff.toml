@@ -1,0 +1,30 @@
+# Ruff configuration: enforce correctness, security, and bug checks without
+# mass-reformatting existing stylistic choices.
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "W", "B", "S", "A", "I", "UP", "SIM", "TRY", "PYI", "BLE", "RUF"]
+ignore = [
+    "E501",    # line length handled manually for readability
+    "I001",    # import sorting (avoid mass reformatting existing files)
+    "TRY004",  # ValueError vs TypeError in existing validated APIs
+    "TRY401",  # explicit exc in logger.exception
+    "PYI034",  # Self return annotation on __enter__
+    "PYI036",  # __exit__ type annotations
+    "BLE001",  # intentional top-level/never-raise safety-net except Exception
+    "UP017",   # timezone.utc for Python 3.10 compatibility (datetime.UTC is 3.11+)
+    "RUF007",  # zip(a, a[1:]) vs itertools.pairwise
+    "SIM102",  # nested if readability
+    "SIM117",  # nested with statements in tests
+    "S101",    # assert statements (used in pytest and invariant checks)
+    "B011",    # assert False
+    "TRY003",  # descriptive inline exception messages (config/domain errors)
+    "TRY300",  # return inside try block
+    "TRY400",  # logger.error vs logger.exception
+    "SIM105",  # try/except/pass for optional signal cleanup
+    "S311",    # deterministic random.Random for fuzzing/soak tests (not crypto)
+    "B905",    # zip(a, a[1:]) intentional slicing for consecutive pairs
+    "E741",    # protocol byte 'O' (InboundCode.O / AckResult.O) mandated by Playbook §4
+    "RUF002",  # '×' multiplication sign in grid dimension docstrings (5×5, 6×6)
+    "RUF043",  # regex match= strings in existing pytest.raises calls
+]

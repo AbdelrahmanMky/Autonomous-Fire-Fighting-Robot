@@ -73,6 +73,18 @@ def test_package_re_exports_compute_decision() -> None:
     assert exported_compute_decision is compute_decision
 
 
+def test_compute_decision_with_default_config_none_and_safe_fire_cells_none() -> None:
+    d_default = compute_decision(
+        {
+            "status": "SAFE",
+            "fire_cells": None,
+            "robot": {"detected": True, "row": 0, "col": 0, "heading": "N"},
+        }
+    )
+    _assert_decision_contract(d_default)
+    assert d_default["action_state"] == "IDLE"
+
+
 def test_one_fire_scenario(
     walled_6x6_config: dict[str, Any],
     walled_6x6_grid: Grid,

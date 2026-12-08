@@ -1342,8 +1342,8 @@ class RobotController:
         self._moving = False
         try:
             self._sender.set_pump_permitted(False)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Ignoring set_pump_permitted error while disconnected: %s", exc)
         for cmd in (
             (Command.S, Command.X) if self._pump_may_be_on else (Command.S,)
         ):

@@ -211,68 +211,81 @@ def test_fault_sweep_drop_ack_at_every_command_index(tmp_path: Path) -> None:
     for scenario_name in ("one_fire", "large_cluster"):
         cmds = _clean_commands(scenario_name, tmp_path)
         for idx in range(len(cmds)):
-            sc = get_scenario(scenario_name)
-            world = sc.build_world(spray_ticks_to_extinguish=2)
-            final_state, states, _mon, mock = _run_controller_with_monitor(
-                sc.config,
-                world,
-                tmp_path / f"drop_{scenario_name}_{idx}",
-                faults=MockFaults(drop_ack_for={idx}),
-                max_ticks=60,
-            )
-            if any(s["action_state"] == "COMMUNICATION_ERROR" for s in states):
-                assert final_state["action_state"] == "COMMUNICATION_ERROR"
-                assert mock.is_open is False
-            else:
-                # Dropping ack on 'X' retries 'X' next tick and completes cleanly:
-                assert final_state["action_state"] == "IDLE"
-                assert any(
-                    "PUMP_OFF_ACK_TIMEOUT" in w
-                    for s in states
-                    for w in s["warnings"]
+            try:
+                sc = get_scenario(scenario_name)
+                world = sc.build_world(spray_ticks_to_extinguish=2)
+                final_state, states, _mon, mock = _run_controller_with_monitor(
+                    sc.config,
+                    world,
+                    tmp_path / f"drop_{scenario_name}_{idx}",
+                    faults=MockFaults(drop_ack_for={idx}),
+                    max_ticks=60,
                 )
-            assert world.pump_on is False
+                if any(s["action_state"] == "COMMUNICATION_ERROR" for s in states):
+                    assert final_state["action_state"] == "COMMUNICATION_ERROR"
+                    assert mock.is_open is False
+                else:
+                    # Dropping ack on 'X' retries 'X' next tick and completes cleanly:
+                    assert final_state["action_state"] == "IDLE"
+                    assert any(
+                        "PUMP_OFF_ACK_TIMEOUT" in w
+                        for s in states
+                        for w in s["warnings"]
+                    )
+                assert world.pump_on is False
+            except AssertionError as exc:
+                pytest.fail(
+                    f"drop_ack sweep failed at scenario={scenario_name} idx={idx} (cmd={cmds[idx]}): {exc}"
+                )
 
 
 def test_fault_sweep_obstacle_at_every_step_index(tmp_path: Path) -> None:
     for scenario_name in ("one_fire", "large_cluster"):
         cmds = _clean_commands(scenario_name, tmp_path)
         for idx, cmd_at_idx in enumerate(cmds):
-            sc = get_scenario(scenario_name)
-            world = sc.build_world(spray_ticks_to_extinguish=2)
-            final_state, states, _mon, _mock = _run_controller_with_monitor(
-                sc.config,
-                world,
-                tmp_path / f"obs_{scenario_name}_{idx}",
-                faults=MockFaults(obstacle_at_step=idx),
-                max_ticks=80,
-            )
-            assert world.violations == []
-            assert final_state["action_state"] in ("IDLE", "OBSTACLE_BLOCKED")
-            # Every movement / W step transitions through OBSTACLE_BLOCKED;
-            # on 'X' shutoff, O confirms pump-off cleanly.
-            if cmd_at_idx != "X":
-                assert any(s["action_state"] == "OBSTACLE_BLOCKED" for s in states)
+            try:
+                sc = get_scenario(scenario_name)
+                world = sc.build_world(spray_ticks_to_extinguish=2)
+                final_state, states, _mon, _mock = _run_controller_with_monitor(
+                    sc.config,
+                    world,
+                    tmp_path / f"obs_{scenario_name}_{idx}",
+                    faults=MockFaults(obstacle_at_step=idx),
+                    max_ticks=80,
+                )
+                assert world.violations == []
+                assert final_state["action_state"] in ("IDLE", "OBSTACLE_BLOCKED")
+                if cmd_at_idx != "X":
+                    assert any(s["action_state"] == "OBSTACLE_BLOCKED" for s in states)
+            except AssertionError as exc:
+                pytest.fail(
+                    f"obstacle sweep failed at scenario={scenario_name} idx={idx} (cmd={cmd_at_idx}): {exc}"
+                )
 
 
 def test_fault_sweep_disconnect_after_every_n_commands(tmp_path: Path) -> None:
     for scenario_name in ("one_fire", "large_cluster"):
         n_cmds = len(_clean_commands(scenario_name, tmp_path))
         for n_limit in range(n_cmds + 1):
-            sc = get_scenario(scenario_name)
-            world = sc.build_world(spray_ticks_to_extinguish=2)
-            final_state, _states, monitor, _mock = _run_controller_with_monitor(
-                sc.config,
-                world,
-                tmp_path / f"disc_{scenario_name}_{n_limit}",
-                faults=MockFaults(disconnect_after=n_limit),
-                max_ticks=60,
-            )
-            assert final_state["action_state"] == "COMMUNICATION_ERROR"
-            if monitor._saw_w:
-                assert (
-                    any(ev.cmd == "X" for ev in monitor.command_history)
-                    or final_state["error_code"] == "BT_DISCONNECTED"
+            try:
+                sc = get_scenario(scenario_name)
+                world = sc.build_world(spray_ticks_to_extinguish=2)
+                final_state, _states, monitor, _mock = _run_controller_with_monitor(
+                    sc.config,
+                    world,
+                    tmp_path / f"disc_{scenario_name}_{n_limit}",
+                    faults=MockFaults(disconnect_after=n_limit),
+                    max_ticks=60,
+                )
+                assert final_state["action_state"] == "COMMUNICATION_ERROR"
+                if monitor._saw_w:
+                    assert (
+                        any(ev.cmd == "X" for ev in monitor.command_history)
+                        or final_state["error_code"] == "BT_DISCONNECTED"
+                    )
+            except AssertionError as exc:
+                pytest.fail(
+                    f"disconnect sweep failed at scenario={scenario_name} n_limit={n_limit}: {exc}"
                 )
 
 
@@ -717,7 +730,7 @@ def test_member3_simulation_mode_contract_pure_planner_plus_world() -> None:
 @pytest.mark.parametrize(
     ("variant", "expected_action", "expected_error_code"),
     [
-        (
+        pytest.param(
             {
                 "status": "FIRE",
                 "fire_cells": [{"row": 2, "col": 3, "conf": 0.94}],
@@ -727,8 +740,9 @@ def test_member3_simulation_mode_contract_pure_planner_plus_world() -> None:
             },
             "NAVIGATING",
             None,
+            id="extra_keys_accepted",
         ),
-        (
+        pytest.param(
             {
                 "status": "FIRE",
                 "fire_cells": [{"row": 2, "col": 3, "conf": 1}],
@@ -736,16 +750,18 @@ def test_member3_simulation_mode_contract_pure_planner_plus_world() -> None:
             },
             "NAVIGATING",
             None,
+            id="conf_as_int",
         ),
-        (
+        pytest.param(
             {
                 "status": "FIRE",
                 "fire_cells": [{"row": 2, "col": 3, "conf": 0.94}],
             },
             "PLANNING_ERROR",
             "ROBOT_NOT_DETECTED",
+            id="robot_key_absent",
         ),
-        (
+        pytest.param(
             {
                 "status": "FIRE",
                 "fire_cells": [{"row": 2, "col": 3, "conf": 0.94}],
@@ -753,8 +769,9 @@ def test_member3_simulation_mode_contract_pure_planner_plus_world() -> None:
             },
             "PLANNING_ERROR",
             "INVALID_INPUT",
+            id="lowercase_heading",
         ),
-        (
+        pytest.param(
             {
                 "status": "FIRE",
                 "fire_cells": None,
@@ -762,8 +779,9 @@ def test_member3_simulation_mode_contract_pure_planner_plus_world() -> None:
             },
             "PLANNING_ERROR",
             "INVALID_INPUT",
+            id="fire_cells_none",
         ),
-        (
+        pytest.param(
             {
                 "status": "FIRE",
                 "fire_cells": [
@@ -776,8 +794,9 @@ def test_member3_simulation_mode_contract_pure_planner_plus_world() -> None:
             },
             "NAVIGATING",
             None,
+            id="bad_fire_cells_dropped_with_warning",
         ),
-        (
+        pytest.param(
             {
                 "status": "FIRE",
                 "fire_cells": [{"row": 2, "col": 3, "conf": 0.94}],
@@ -785,8 +804,9 @@ def test_member3_simulation_mode_contract_pure_planner_plus_world() -> None:
             },
             "PLANNING_ERROR",
             "INVALID_INPUT",
+            id="float_and_string_robot_coords",
         ),
-        (
+        pytest.param(
             {
                 "status": "FIRE",
                 "fire_cells": [{"row": 2, "col": 3, "conf": 0.94}],
@@ -794,6 +814,7 @@ def test_member3_simulation_mode_contract_pure_planner_plus_world() -> None:
             },
             "PLANNING_ERROR",
             "INVALID_INPUT",
+            id="huge_numbers",
         ),
     ],
 )

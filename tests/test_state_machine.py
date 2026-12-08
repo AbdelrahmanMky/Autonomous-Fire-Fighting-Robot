@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from bluetooth.bt_sender import BluetoothSender
+from bluetooth.bt_sender import BluetoothConnectionError, BluetoothSender
 from bluetooth.mock_arduino import MockArduinoTransport, MockFaults
 from controller.state_machine import InterlockState, RobotController, may_send_water
 from controller.state_writer import AtomicStateWriter
@@ -996,6 +996,56 @@ def test_obstacle_at_step_fault_keeps_world_pose_and_clears_blocked_if_occupied(
     ctrl._blocked_cells_ttl[world.robot_cell] = 5
     s2 = ctrl.step()
     assert s2["action_state"] == "NAVIGATING"
+
+
+def test_safety_branches_auto_reconnect_failure_and_mid_stop_disconnects(
+    walled_6x6_config: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    # 1. auto_reconnect=True when connect() fails -> stays COMMUNICATION_ERROR:
+    cfg_rec = _make_cfg(walled_6x6_config, auto_reconnect=True)
+    ctrl_rec, _w1, mock_rec, _c1, _wr1 = _build_sim_stack(
+        cfg_rec,
+        tmp_path / "rec_fail",
+        fires=[(2, 3)],
+    )
+    mock_rec.close()
+
+    def failing_connect() -> None:
+        raise BluetoothConnectionError("reconnect failed")
+
+    ctrl_rec.sender.connect = failing_connect  # type: ignore[method-assign]
+    s_rec = ctrl_rec.step()
+    assert s_rec["action_state"] == "COMMUNICATION_ERROR"
+    assert s_rec["error_code"] == "BT_DISCONNECTED"
+
+    # 2. Latched SAFETY_HOLD with pump_may_be_on -> sends X; disconnect during X -> COMMUNICATION_ERROR:
+    cfg_hold = _make_cfg(walled_6x6_config)
+    ctrl_hold, _w2, _mock_hold, _c2, _wr2 = _build_sim_stack(
+        cfg_hold,
+        tmp_path / "hold_disc",
+        fires=[(2, 3)],
+        robot_cell=(2, 2),
+        robot_heading="E",
+        faults=MockFaults(disconnect_after=1),
+    )
+    ctrl_hold._hold_latched = True
+    ctrl_hold._pump_may_be_on = True
+    s_hold = ctrl_hold.step()
+    assert s_hold["action_state"] == "COMMUNICATION_ERROR"
+    assert s_hold["error_code"] == "BT_DISCONNECTED"
+
+    # 3. Disconnect during S on ACK_TIMEOUT -> transitions to BT_DISCONNECTED:
+    cfg_to = _make_cfg(walled_6x6_config)
+    ctrl_to, _w3, _mock_to, _c3, _wr3 = _build_sim_stack(
+        cfg_to,
+        tmp_path / "timeout_disc",
+        fires=[(2, 3)],
+        faults=MockFaults(drop_ack_for={0}, disconnect_after=1),
+    )
+    s_to = ctrl_to.step()
+    assert s_to["action_state"] == "COMMUNICATION_ERROR"
+    assert s_to["error_code"] == "BT_DISCONNECTED"
 
 
 def test_max_obstacle_replans_latches_blocked_until_reset_obstacle_block(

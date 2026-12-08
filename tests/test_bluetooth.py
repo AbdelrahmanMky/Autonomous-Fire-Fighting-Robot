@@ -998,3 +998,28 @@ def test_ack_commands_default_includes_all_six_commands(
     assert sender.ack_commands == frozenset({"F", "L", "R", "S", "W", "X"})
     for cmd in ("F", "L", "R", "S", "W", "X"):
         assert sender.expects_ack(cmd) is True
+
+
+def test_wait_for_ack_when_disconnected_or_empty_pending_returns_cleanly(
+    walled_6x6_config: dict[str, Any],
+) -> None:
+    clock = FakeClock()
+    spy = RecordingTransport()
+    sender = BluetoothSender(
+        _bt_cfg(walled_6x6_config),
+        transport=spy,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    # Disconnected pre-check -> DISCONNECTED:
+    assert sender.wait_for_ack(timeout=0.1) is AckResult.DISCONNECTED
+
+    sender.connect()
+    with pytest.raises(ValueError, match="timeout"):
+        sender.wait_for_ack(timeout=-1.0)
+
+    # Empty pending_acks with an explicit timeout still resolves inbound K/O:
+    spy.rx_buffer.extend(b"K")
+    assert sender.wait_for_ack(timeout=0.5) is AckResult.K
+    spy.rx_buffer.extend(b"O")
+    assert sender.wait_for_ack(timeout=0.5) is AckResult.O
