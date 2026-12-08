@@ -28,23 +28,23 @@ Checkbox convention: `[ ]` = open, `[x]` = Done (or explicitly closed as blocked
 
 | Item | State |
 |------|--------|
-| Milestone | **M7 complete** (M0–M7 done). M8 has not started. |
-| Project directory | Scaffold, contracts, example config, loader, models, pure `navigation/` stack, `bluetooth/` transport + sender + mock Arduino + `navigation/bt_sender.py` shim, `simulation/` world + mock vision + 15 scenarios, `controller/` (`state_writer.py`, `state_machine.py`), `main.py` CLI & `build_controller`, and M0–M7 test suites. Dedicated `tests/test_integration.py` (M8) and final docs (M9) remain. |
-| `pytest -q` | **312 passed in 5.40s** (2026-12-08, `.venv`, exit code 0). Output below. |
-| Physical robot / real BT | **Not verified.** This run used no hardware and no camera. |
+| Milestone | **M8 complete** (M0–M8 done). M9 (final docs & hand-off) remains. |
+| Project directory | Full Member 2 stack (`shared/`, `navigation/`, `bluetooth/`, `controller/`, `simulation/`, `main.py`), `SafetyMonitor` (`tests/invariants.py`), frozen schema golden file (`tests/golden/schema_v1.json`), `docs/COVERAGE_NOTES.md`, and M0–M8 test suites (`test_integration.py`, `test_contracts.py`, `test_invariants_self.py`). |
+| `pytest -q` | **357 passed in 39.31s** (2026-12-08, `.venv`, exit code 0). Output below. |
+| Physical robot / real BT | **Not verified.** All tests run without physical HC-05, Arduino, or camera hardware. |
 | This checklist approval | Approved, including the six extra test-matrix rows below. |
 
-### M7 `pytest -q` output
+### M8 `pytest -q` output
 
 Command: `.\.venv\Scripts\python.exe -m pytest -q`
 
 ```
-........................................................................ [ 23%]
-........................................................................ [ 46%]
-........................................................................ [ 69%]
-........................................................................ [ 92%]
-........................                                                 [100%]
-312 passed in 5.40s
+........................................................................ [ 20%]
+........................................................................ [ 40%]
+........................................................................ [ 60%]
+........................................................................ [ 80%]
+.....................................................................    [100%]
+357 passed in 39.31s
 ```
 
 ---
@@ -71,7 +71,7 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q`
 | R16 | Member 3 Simulation Mode can call `compute_decision()` step-by-step | Playbook M3 step 2 | M7 | Planner stays importable and pure | [x] Done — `navigation` AST-verified isolated from `simulation/`, and step-by-step `compute_decision()` calls over `SimulatedWorld` verified in `tests/test_simulation.py` |
 | R17 | Dashboard reads live state from `main.py` via shared `state.json` (or API) | Playbook M3 step 1 | M0 (path), M7 | Default `shared/state.json`; mirror `outputs/navigation_state.json`; atomic write | [x] Done — `AtomicStateWriter` writes `output.state_path` and mirrors to `output.mirror_path` via same-dir temp file + `os.replace` (`tests/test_state_writer.py`) |
 | R18 | Dashboard shows a command log | Playbook M3 step 1 | M7 | `command_log` in state output | [x] Done — bounded sender `command_log` merged and written on every controller tick |
-| R19 | Test alone with fake vision JSONs: 1 fire, 2 fires/zone weights, electrical room, blocked corridor | Playbook M2 test | M4 (unit), M8 (E2E) | Scenarios in §7 yield documented decisions | [x] Done (unit + scenarios + smoke) — verified in M4, M6, and M7 `build_controller` smoke tests; dedicated M8 `test_integration.py` still pending |
+| R19 | Test alone with fake vision JSONs: 1 fire, 2 fires/zone weights, electrical room, blocked corridor | Playbook M2 test | M4 (unit), M8 (E2E) | Scenarios in §7 yield documented decisions | [x] Done — verified in M4 `tests/test_planner.py`, M6 `tests/test_simulation.py`, M7 `tests/test_main.py`, and M8 `tests/test_integration.py` (all 15 scenarios + 200-seed soak) |
 | R20 | Integration: `main.py` with `mock_bt=True`; then real COM, `mock_bt=False` | Playbook §5 | M7 (CLI), M8 (E2E) | CLI flags; mock closed-loop verified; real BT config-only | [ ] In progress — **mock part Done** (`main.py --scenario one_fire --mock-bt` & CLI flags verified in `tests/test_main.py`); real HC-05 COM hardware step blocked on hardware |
 | R21 | Arduino keeps ultrasonic stop (`O`) and flame (`B`) independent of the laptop | Playbook M4, Tech p2 | M5 | Contract + mock behavior; laptop does not replace local safety | [ ] In progress — mock behavior covered (`tests/test_bluetooth.py`), firmware contract pending M9 (`docs/ARDUINO_CONTRACT.md`) |
 | R22 | Do not retrain CNN, no second camera — out of scope for M2 | Tech p2 | M4 / M9 | Scope stated in README; no vision training code | [ ] Not started |
@@ -201,9 +201,9 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 
 | Acceptance | Status |
 |------------|--------|
-| `test_integration.py` end-to-end | [ ] Not started |
-| Full run per scenario: vision → plan → commands → mock ack → pose update → spray → `X` → COMPLETED | [ ] Not started |
-| Fault-injected runs (timeout, obstacle, disconnect) end in the right safe state | [ ] Not started |
+| `test_integration.py` end-to-end | [x] Done — `tests/test_integration.py` + `tests/invariants.py` (`SafetyMonitor`) + `tests/test_invariants_self.py` + `tests/test_contracts.py` |
+| Full run per scenario: vision → plan → commands → mock ack → pose update → spray → `X` → COMPLETED | [x] Done — all 15 scenarios verified with `SafetyMonitor` + livelock bound + dynamic world + M1/M3 contracts + 200-seed soak |
+| Fault-injected runs (timeout, obstacle, disconnect) end in the right safe state | [x] Done — exhaustive per-step drop-ack, obstacle, and disconnect sweeps on `one_fire` and `large_cluster`, plus garbage/duplicate/delayed-ack/watchdog |
 
 ### M9 — Docs & hand-off
 
@@ -236,14 +236,14 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 | `B` recording | [x] Done — M5 `tests/test_bluetooth.py` |
 | Timeout | [x] Done — M5 `tests/test_bluetooth.py` |
 | Pump interlock | [x] Done — M5 sender `PumpInterlockError` & M7 controller `may_send_water` (`tests/test_state_machine.py`) |
-| Full E2E | [ ] In progress — M6 mini closed-loop & M7 `build_controller` smoke tests verified; dedicated M8 `tests/test_integration.py` suite still pending |
-| Determinism | [x] Done — 100× determinism verified across clustering (`test_clustering.py`), BFS (`test_bfs.py`), and priority (`test_priority.py`) |
+| Full E2E | [x] Done — M8 `tests/test_integration.py` (`SafetyMonitor`, 15 scenarios, fault sweeps, dynamic world, 200-seed soak) + M7 `tests/test_main.py` |
+| Determinism | [x] Done — 100× unit determinism (`test_clustering.py`, `test_bfs.py`, `test_priority.py`, `test_command_translator.py`, `test_planner.py`) + M8 E2E determinism (`test_integration.py`) |
 | Config validation | [x] Done — M0 `tests/test_config_loader.py` & `tests/test_models.py` (+ M7 `ack_commands` & controller keys) |
-| Atomic state write | [x] Done — M7 `tests/test_state_writer.py` |
+| Atomic state write | [x] Done — M7 `tests/test_state_writer.py` + M8 `SafetyMonitor` per-tick strict-JSON check (`test_integration.py`) |
 | `W1`/`W0` rejected | [x] Done — M0 `Command.parse` & M5 sender `InvalidCommandError` (`tests/test_bluetooth.py`) |
-| 5×5 and 6×6 | [x] Done — M0 loader + M1–M6 grid, clustering, BFS, priority, translator, planner, and `five_by_five_grid` scenario tests |
-| Fire on robot cell | [x] Done — M4 `tests/test_planner.py` (`SAFETY_HOLD` + `"S"` + `ROBOT_IN_FIRE_CELL`) |
-| Fire on wall | [x] Done — M1 `tests/test_clustering.py` & M4 `tests/test_planner.py` |
+| 5×5 and 6×6 | [x] Done — M0–M8 unit, scenario, and 200-seed soak tests (`test_config_loader.py`, `test_grid.py`, `test_clustering.py`, `test_bfs.py`, `test_priority.py`, `test_planner.py`, `test_simulation.py`, `test_integration.py`) |
+| Fire on robot cell | [x] Done — M4 `tests/test_planner.py` & M8 `test_integration.py` (`robot_on_fire_cell` -> `SAFETY_HOLD` + `"S"`) |
+| Fire on wall | [x] Done — M1 `tests/test_clustering.py`, M4 `tests/test_planner.py`, and M8 `test_integration.py` (`fire_on_wall_invalid`) |
 | `ARRIVED` only when at standoff AND facing fire | [x] Done — M3 translator, M4 planner, and M7 controller `may_send_water` interlock |
 | `SAFE` / `SMOKE` status → no dispatch | [x] Done — M4 `tests/test_planner.py` |
 | `robot_lost_grace_frames` behavior | [x] Done — M7 `tests/test_state_machine.py` |
@@ -321,4 +321,4 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 
 ---
 
-*M7 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M8** only.*
+*M8 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M9** only.*
