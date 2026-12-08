@@ -241,11 +241,13 @@ class MockArduinoTransport:
 
         outcome: Literal["OK", "OBSTACLE"] = "OK"
         flame_detected = False
+        forced_obstacle = _step_matches(self._faults.obstacle_at_step, step_idx)
         if self._world is not None:
-            outcome = self._world.apply(cmd)
+            if not forced_obstacle:
+                outcome = self._world.apply(cmd)
             flame_detected = bool(self._world.flame_ahead())
 
-        if _step_matches(self._faults.obstacle_at_step, step_idx):
+        if forced_obstacle:
             outcome = "OBSTACLE"
         if _step_matches(self._faults.flame_at_step, step_idx):
             flame_detected = True

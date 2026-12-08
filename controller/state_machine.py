@@ -472,6 +472,9 @@ class RobotController:
                 tick_warnings.append(mismatch_msg)
             self._expected_pose = None
             self._last_known_pose = observed_pose
+            # If vision observes the robot standing on a cell previously marked blocked,
+            # that cell is clearly passable right now; clear it from blocked_cells_ttl.
+            self._blocked_cells_ttl.pop(observed_pose.cell, None)
 
         # Step 6: Robot-lost grace frames handling (before escalating to ROBOT_NOT_DETECTED).
         if robot_explicitly_missing:

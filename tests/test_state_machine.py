@@ -973,6 +973,31 @@ def test_blocked_cell_ttl_expires_after_configured_ticks(
     assert [4, 0] in s3["path"]
 
 
+def test_obstacle_at_step_fault_keeps_world_pose_and_clears_blocked_if_occupied(
+    walled_6x6_config: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    cfg = _make_cfg(walled_6x6_config, max_replans=3, ttl_ticks=10)
+    ctrl, world, _mock, _clock, _writer = _build_sim_stack(
+        cfg,
+        tmp_path,
+        fires=[(2, 3)],
+        robot_cell=(5, 0),
+        robot_heading="N",
+        faults=MockFaults(obstacle_at_step=0),
+    )
+    # Step 0 injects O: world pose must stay at (5, 0) instead of advancing onto blocked (4, 0):
+    s1 = ctrl.step()
+    assert s1["action_state"] == "OBSTACLE_BLOCKED"
+    assert world.robot_cell.as_list() == [5, 0]
+
+    # Even if a cell was marked blocked and the robot is later observed on it,
+    # controller clears that cell from blocked_cells_ttl so planning never gets stuck:
+    ctrl._blocked_cells_ttl[world.robot_cell] = 5
+    s2 = ctrl.step()
+    assert s2["action_state"] == "NAVIGATING"
+
+
 def test_max_obstacle_replans_latches_blocked_until_reset_obstacle_block(
     walled_6x6_config: dict[str, Any],
     tmp_path: Path,
