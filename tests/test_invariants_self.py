@@ -43,7 +43,7 @@ def test_safety_monitor_catches_non_protocol_command_and_reports_context(
     mock = MockArduinoTransport(clock=clock, world=world)
     sender = BluetoothSender(walled_6x6_config, transport=mock, clock=clock, sleep=clock.sleep)
     sender.connect()
-    monitor = SafetyMonitor(world, sender)
+    SafetyMonitor(world, sender)
 
     with pytest.raises(SafetyViolationError, match="tick=0 state=IDLE"):
         sender.send_command("W1")
@@ -58,7 +58,7 @@ def test_safety_monitor_catches_w_when_not_facing_fire(
     sender = BluetoothSender(walled_6x6_config, transport=mock, clock=clock, sleep=clock.sleep)
     sender.connect()
     sender.set_pump_permitted(True)
-    monitor = SafetyMonitor(world, sender)
+    SafetyMonitor(world, sender)
 
     with pytest.raises(SafetyViolationError, match="flame_ahead"):
         sender.send_command("W")

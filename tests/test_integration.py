@@ -30,10 +30,9 @@ from bluetooth.bt_sender import BluetoothSender
 from bluetooth.mock_arduino import MockArduinoTransport, MockFaults
 from controller.state_machine import RobotController
 from controller.state_writer import AtomicStateWriter
-from navigation.grid import Grid
 from navigation.planner import compute_decision
 from shared.config_loader import validate_config
-from shared.models import DECISION_KEYS, ActionState, Cell, Heading
+from shared.models import DECISION_KEYS, ActionState
 from simulation.mock_vision import MockVisionProvider
 from simulation.scenarios import get_scenario, list_scenarios
 from simulation.world import SimulatedWorld

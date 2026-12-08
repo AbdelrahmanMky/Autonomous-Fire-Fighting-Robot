@@ -17,11 +17,11 @@ from typing import Any
 
 import pytest
 
-from bluetooth.bt_sender import AckResult, BluetoothConnectionError, BluetoothSender
+from bluetooth.bt_sender import BluetoothSender
 from bluetooth.mock_arduino import MockArduinoTransport, MockFaults
 from controller.state_machine import InterlockState, RobotController, may_send_water
 from controller.state_writer import AtomicStateWriter
-from shared.models import DECISION_KEYS, ActionState, ErrorCode
+from shared.models import DECISION_KEYS, ActionState
 from simulation.mock_vision import MockVisionProvider, StepSequenceProvider
 from simulation.scenarios import get_scenario
 from simulation.world import SimulatedWorld
