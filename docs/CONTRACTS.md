@@ -29,6 +29,20 @@ class VisionProvider(Protocol):
 
 `status` values used by Member 2: `SAFE`, `SMOKE`, `FIRE`.
 
+### What Member 1 may send (validation & edge-case behavior)
+
+| Input / Variant | Outcome | Reason / `warnings` / `error_code` |
+|---|---|---|
+| Standard Playbook shape (`status`, `fire_cells`, `robot`) | **Accepted** | Normal planning |
+| Extra unknown top-level or cell keys (e.g. `"_mock": true`, `"frame_id": 42`) | **Accepted** | Ignored by `compute_decision` |
+| `conf` as integer `0` or `1` (instead of float) | **Accepted** | Treated as numeric confidence in `[0, 1]` |
+| `robot` key absent, or `robot.detected: false` | **Accepted as no-pose** | `IDLE` if `SAFE`/`SMOKE`; `PLANNING_ERROR` (`ROBOT_NOT_DETECTED`) if `FIRE` |
+| Individual bad fire cell (on wall, out of bounds, `conf` outside `[0, 1]`, string/float `row`/`col`) | **Dropped with warning** | Other valid fire cells still planned; warning added to `warnings` |
+| `status: "FIRE"` with `fire_cells: null` or non-list | **Rejected** | `PLANNING_ERROR` (`INVALID_INPUT`) |
+| `robot.heading` lowercase (e.g. `"n"`) or invalid (e.g. `"NE"`) when `detected: true` | **Rejected** | `PLANNING_ERROR` (`INVALID_INPUT`) |
+| `robot.row` / `robot.col` as float, string, `bool`, huge out-of-bounds integer, or on a wall when `detected: true` | **Rejected** | `PLANNING_ERROR` (`INVALID_INPUT`) |
+| Non-dict `vision_state` (`null`, list, string) or unknown `status` | **Rejected** | `PLANNING_ERROR` (`INVALID_INPUT`) |
+
 ---
 
 ## 4.2 Decision / state output (Member 2 → Member 3)
