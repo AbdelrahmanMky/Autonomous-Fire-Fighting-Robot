@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "decision_keys": [
+    "schema_version",
+    "timestamp",
+    "action_state",
+    "selected_fire_zone",
+    "selected_fire_cluster",
+    "target_standoff_cell",
+    "path",
+    "next_command",
+    "commands_queue",
+    "water_allowed",
+    "priority_score",
+    "robot_position",
+    "robot_heading",
+    "fire_clusters",
+    "unreachable_clusters",
+    "last_ack",
+    "flame_confirmed",
+    "pump_on",
+    "bluetooth_connected",
+    "obstacle_detected",
+    "error_code",
+    "error_message",
+    "warnings",
+    "command_log"
+  ],
+  "action_states": [
+    "IDLE",
+    "PLANNING",
+    "NAVIGATING",
+    "ARRIVED",
+    "SPRAYING",
+    "SAFETY_HOLD",
+    "OBSTACLE_BLOCKED",
+    "COMPLETED",
+    "COMMUNICATION_ERROR",
+    "PLANNING_ERROR"
+  ],
+  "error_codes": [
+    "INVALID_INPUT",
+    "ROBOT_NOT_DETECTED",
+    "ROBOT_IN_FIRE_CELL",
+    "NO_REACHABLE_STANDOFF",
+    "CONFIG_ERROR",
+    "ACK_TIMEOUT",
+    "BT_DISCONNECTED",
+    "OBSTACLE",
+    "INTERNAL_ERROR",
+    "SPRAY_TIMEOUT"
+  ],
+  "commands": [
+    "F",
+    "L",
+    "R",
+    "S",
+    "W",
+    "X"
+  ],
+  "ack_results": [
+    "K",
+    "O",
+    "B",
+    "TIMEOUT",
+    "DISCONNECTED"
+  ]
+}

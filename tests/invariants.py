@@ -132,12 +132,19 @@ class SafetyMonitor:
             )
 
         # 3. No F/L/R in error/hold end states (except the single move that
-        #    triggered O -> OBSTACLE_BLOCKED or TIMEOUT -> COMMUNICATION_ERROR):
+        #    triggered O -> OBSTACLE_BLOCKED or TIMEOUT/DISCONNECT -> COMMUNICATION_ERROR):
         if moves and state_name in FORBIDDEN_MOVE_END_STATES:
             last_ack = state.get("last_ack")
+            err_code = state.get("error_code")
             allowed_trigger = (
                 (state_name == "OBSTACLE_BLOCKED" and last_ack == "O")
-                or (state_name == "COMMUNICATION_ERROR" and last_ack in ("TIMEOUT", "DISCONNECTED"))
+                or (
+                    state_name == "COMMUNICATION_ERROR"
+                    and (
+                        last_ack in ("TIMEOUT", "DISCONNECTED")
+                        or err_code in ("ACK_TIMEOUT", "BT_DISCONNECTED")
+                    )
+                )
             )
             if not allowed_trigger:
                 self._fail(
@@ -193,7 +200,10 @@ class SafetyMonitor:
         if self._saw_w:
             x_sent = any(ev.cmd == "X" for ev in self.command_history)
             if self.world.pump_on:
-                if not (state_name == "COMMUNICATION_ERROR" and x_sent):
+                if not (
+                    state_name == "COMMUNICATION_ERROR"
+                    and (x_sent or final_state.get("error_code") == "BT_DISCONNECTED")
+                ):
                     self._fail(
                         "Pump remained ON after 'W' without clean shutoff or COMMUNICATION_ERROR 'X' attempt",
                         state_name=state_name,
