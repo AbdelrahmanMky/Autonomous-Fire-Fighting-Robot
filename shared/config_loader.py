@@ -66,6 +66,8 @@ _SECTION_KEYS: dict[str, frozenset[str]] = {
             "timeout",
             "write_timeout",
             "ack_timeout_s",
+            "ack_commands",
+            "command_log_size",
         }
     ),
     "vision": frozenset({"source", "scenario"}),
@@ -399,6 +401,29 @@ def _validate_bluetooth(bluetooth: dict[str, Any]) -> None:
         if timeout <= 0:
             raise ConfigError(
                 f"bluetooth.ack_timeout_s.{cmd} must be > 0, got {timeout}"
+            )
+    if "ack_commands" in bluetooth:
+        ack_cmds = bluetooth["ack_commands"]
+        if not isinstance(ack_cmds, list):
+            raise ConfigError(
+                f"bluetooth.ack_commands must be a list of command strings, got {type(ack_cmds).__name__}"
+            )
+        seen_ack_cmds: set[str] = set()
+        for idx, item in enumerate(ack_cmds):
+            if not isinstance(item, str) or item not in _ACK_COMMANDS:
+                raise ConfigError(
+                    f"bluetooth.ack_commands[{idx}] must be one of {', '.join(_ACK_COMMANDS)}; got {item!r}"
+                )
+            if item in seen_ack_cmds:
+                raise ConfigError(
+                    f"bluetooth.ack_commands contains duplicate command {item!r}"
+                )
+            seen_ack_cmds.add(item)
+    if "command_log_size" in bluetooth:
+        log_size = _as_int(bluetooth["command_log_size"], "bluetooth.command_log_size")
+        if log_size <= 0:
+            raise ConfigError(
+                f"bluetooth.command_log_size must be > 0, got {log_size}"
             )
 
 

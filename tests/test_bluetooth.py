@@ -941,3 +941,60 @@ def test_command_log_is_bounded_and_records_acks(
         entry["ack"] == "K" and isinstance(entry["t"], float)
         for entry in log_snapshot
     )
+
+
+def test_ack_commands_subset_sends_swx_without_pending_ack_while_f_still_blocks(
+    walled_6x6_config: dict[str, Any],
+) -> None:
+    clock = FakeClock()
+    spy = RecordingTransport()
+    cfg = _bt_cfg(walled_6x6_config)
+    cfg["bluetooth"]["ack_commands"] = ["F", "L", "R"]
+
+    sender = BluetoothSender(
+        cfg,
+        transport=spy,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    sender.connect()
+    sender.set_pump_permitted(True)
+
+    assert sender.expects_ack("F") is True
+    assert sender.expects_ack("S") is False
+    assert sender.expects_ack("W") is False
+    assert sender.expects_ack("X") is False
+
+    # S, W, X are transmitted without entering pending_acks:
+    for non_acked in ("S", "W", "X"):
+        sender.send_command(non_acked)
+        assert sender.pending_acks == []
+        assert sender.awaiting_ack is None
+    assert spy.written_chunks == [b"S", b"W", b"X"]
+    assert all(e["ack"] == "NO_ACK_EXPECTED" for e in sender.command_log())
+
+    # F is still in ack_commands -> enters pending_acks and blocks a second F!
+    sender.send_command("F")
+    assert sender.pending_acks == ["F"]
+    with pytest.raises(AckPendingError):
+        sender.send_command("F")
+
+    spy.rx_buffer.extend(b"K")
+    assert sender.wait_for_ack() is AckResult.K
+    assert sender.pending_acks == []
+
+
+def test_ack_commands_default_includes_all_six_commands(
+    walled_6x6_config: dict[str, Any],
+) -> None:
+    clock = FakeClock()
+    spy = RecordingTransport()
+    sender = BluetoothSender(
+        _bt_cfg(walled_6x6_config),
+        transport=spy,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert sender.ack_commands == frozenset({"F", "L", "R", "S", "W", "X"})
+    for cmd in ("F", "L", "R", "S", "W", "X"):
+        assert sender.expects_ack(cmd) is True

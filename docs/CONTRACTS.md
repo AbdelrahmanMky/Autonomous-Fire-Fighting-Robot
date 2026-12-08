@@ -195,7 +195,9 @@ Member 2 **adds** the `priority`, `navigation`, `controller`, `bluetooth`, `visi
     "baudrate": 9600,
     "timeout": 1,
     "write_timeout": 1,
-    "ack_timeout_s": {"F": 6, "L": 4, "R": 4, "S": 2, "W": 2, "X": 2}
+    "ack_timeout_s": {"F": 6, "L": 4, "R": 4, "S": 2, "W": 2, "X": 2},
+    "ack_commands": ["F", "L", "R", "S", "W", "X"],  // optional; subset expecting K/O
+    "command_log_size": 50                          // optional; bounded log maxlen
   },
   "vision": {"source": "mock", "scenario": "one_fire"},
   "output": {
@@ -219,7 +221,7 @@ Hard errors (`ConfigError`, clear key path in the message):
 - `priority.w1`, `w2`, `w3` are finite numbers.
 - Navigation flags are booleans. `min_fire_conf` is a finite number in `[0, 1]`.
 - Controller times are `>= 0`. `robot_lost_grace_frames` and `max_obstacle_replans` are integers `>= 0`.
-- `bluetooth.mock` and `bluetooth.enabled` are booleans. `port` is a non-empty string. Timeouts are `> 0`. `ack_timeout_s` includes `F`, `L`, `R`, `S`, `W`, and `X`.
+- `bluetooth.mock` and `bluetooth.enabled` are booleans. `port` is a non-empty string. Timeouts are `> 0`. `ack_timeout_s` includes `F`, `L`, `R`, `S`, `W`, and `X`. Optional `bluetooth.ack_commands` (default `["F", "L", "R", "S", "W", "X"]`) must be a duplicate-free list of commands from `{F, L, R, S, W, X}`; commands omitted from `ack_commands` are sent without adding a pending-ack entry (supporting firmware that only replies `K` to `F/L/R`, open question Q8). Optional `bluetooth.command_log_size` is an integer `> 0`.
 - `vision.source` is `"mock"` or `"detector"`. `vision.scenario` is a non-empty string.
 - `output.state_path` and `output.mirror_path` are non-empty strings.
 - `mock_bt`, when present, is a boolean.

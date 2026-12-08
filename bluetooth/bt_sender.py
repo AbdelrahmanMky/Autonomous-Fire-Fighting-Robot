@@ -52,6 +52,14 @@ from shared.models import AckResult, Command
 logger = logging.getLogger("fire_robot.bluetooth")
 
 DEFAULT_COMMAND_LOG_SIZE: int = 50
+DEFAULT_ACK_COMMANDS: tuple[Command, ...] = (
+    Command.F,
+    Command.L,
+    Command.R,
+    Command.S,
+    Command.W,
+    Command.X,
+)
 _MOVEMENT_COMMANDS: frozenset[Command] = frozenset({Command.F, Command.L, Command.R})
 _ALWAYS_ALLOWED_WHILE_PENDING: frozenset[Command] = frozenset({Command.S, Command.X})
 
@@ -122,6 +130,9 @@ class BluetoothSender:
         self._ack_timeouts: dict[str, float] = {
             cmd: float(val) for cmd, val in dict(bt_cfg["ack_timeout_s"]).items()
         }
+        self._ack_commands: frozenset[Command] = _parse_ack_commands(
+            bt_cfg.get("ack_commands")
+        )
 
         raw_log_size = bt_cfg.get("command_log_size", DEFAULT_COMMAND_LOG_SIZE)
         if type(raw_log_size) is not int or raw_log_size <= 0:
@@ -194,6 +205,38 @@ class BluetoothSender:
     def flame_confirmed(self) -> bool:
         """Whether an inbound ``B`` byte has been observed since the last ``reset_flame()``."""
         return self._flame_confirmed
+
+    @property
+    def transport(self) -> Transport | None:
+        """Underlying ``Transport`` instance (``None`` when disconnected without injection)."""
+        return self._transport
+
+    @property
+    def ack_commands(self) -> frozenset[str]:
+        """Set of command strings configured to expect an Arduino ``K``/``O`` ack."""
+        return frozenset(cmd.value for cmd in self._ack_commands)
+
+    def expects_ack(self, cmd: str | Command) -> bool:
+        """Return ``True`` iff ``cmd`` is configured in ``bluetooth.ack_commands``.
+
+        Inputs:
+            cmd: protocol command character or ``Command``.
+        Outputs:
+            ``True`` when ``send_command(cmd)`` queues a pending ack entry.
+        Failure behavior:
+            ``InvalidCommandError`` if ``cmd`` is not a valid protocol command.
+        """
+        parsed = _validate_command(cmd)
+        return parsed in self._ack_commands
+
+    def mark_uncertain(self) -> None:
+        """Mark movement execution state uncertain (e.g. after reconnect before resync).
+
+        Inputs: none.
+        Outputs: none.
+        Failure behavior: none.
+        """
+        self._uncertain = True
 
     def set_pump_permitted(self, permitted: bool) -> None:
         """Set the sender-level ``W`` interlock flag.
@@ -380,11 +423,16 @@ class BluetoothSender:
         entry: dict[str, Any] = {
             "t": float(self._clock()),
             "cmd": parsed.value,
-            "ack": None,
+            "ack": None if parsed in self._ack_commands else "NO_ACK_EXPECTED",
         }
         self._command_log.append(entry)
-        self._pending_acks.append(_PendingAck(cmd=parsed, log_entry=entry))
-        logger.info("Sent Bluetooth command: %s", parsed.value)
+        if parsed in self._ack_commands:
+            self._pending_acks.append(_PendingAck(cmd=parsed, log_entry=entry))
+        logger.info(
+            "Sent Bluetooth command: %s (expects_ack=%s)",
+            parsed.value,
+            parsed in self._ack_commands,
+        )
 
     def read_response(self) -> list[AckResult]:
         """Read all available inbound bytes, parse ``K/O/B``, and resolve FIFO pending acks.
@@ -627,3 +675,30 @@ def _validate_command(cmd: Any) -> Command:
         return Command.parse(cmd)
     except ValueError as exc:
         raise InvalidCommandError(str(exc)) from exc
+
+
+def _parse_ack_commands(raw: Any) -> frozenset[Command]:
+    if raw is None:
+        return frozenset(DEFAULT_ACK_COMMANDS)
+    if not isinstance(raw, (list, tuple, set, frozenset)):
+        raise ValueError(
+            f"bluetooth.ack_commands must be a sequence of command strings, got {type(raw).__name__}"
+        )
+    parsed: set[Command] = set()
+    for item in raw:
+        if type(item) is not str and not isinstance(item, Command):
+            raise ValueError(
+                f"bluetooth.ack_commands entries must be valid commands, got {item!r}"
+            )
+        try:
+            cmd = item if isinstance(item, Command) else Command.parse(item)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid command {item!r} in bluetooth.ack_commands"
+            ) from exc
+        if cmd in parsed:
+            raise ValueError(
+                f"Duplicate command {cmd.value!r} in bluetooth.ack_commands"
+            )
+        parsed.add(cmd)
+    return frozenset(parsed)

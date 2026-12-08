@@ -247,3 +247,20 @@ def test_bad_config_from_disk_names_the_path(tmp_path: Path) -> None:
     path = _write(tmp_path, payload)
     with pytest.raises(ConfigError, match="zones.electrical_room.cells"):
         load_config(path)
+
+
+def test_ack_commands_subset_validates_and_invalid_entries_raise() -> None:
+    payload = _minimal()
+    payload["bluetooth"]["ack_commands"] = ["F", "L", "R"]
+    cfg = validate_config(payload)
+    assert cfg["bluetooth"]["ack_commands"] == ["F", "L", "R"]
+
+    bad_cmd = copy.deepcopy(payload)
+    bad_cmd["bluetooth"]["ack_commands"] = ["F", "W1"]
+    with pytest.raises(ConfigError, match=r"bluetooth\.ack_commands\[1\]"):
+        validate_config(bad_cmd)
+
+    dup_cmd = copy.deepcopy(payload)
+    dup_cmd["bluetooth"]["ack_commands"] = ["F", "F"]
+    with pytest.raises(ConfigError, match="duplicate"):
+        validate_config(dup_cmd)
