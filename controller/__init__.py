@@ -1,4 +1,17 @@
-"""Robot controller state machine. Implementation arrives in M7.
+"""Controller package: closed-loop state machine, pump interlock, and atomic writer (M7)."""
 
-``compute_decision`` stays pure; ack, pump, and command state live here.
-"""
+from __future__ import annotations
+
+from controller.state_machine import (
+    InterlockState,
+    RobotController,
+    may_send_water,
+)
+from controller.state_writer import AtomicStateWriter
+
+__all__ = [
+    "AtomicStateWriter",
+    "InterlockState",
+    "RobotController",
+    "may_send_water",
+]

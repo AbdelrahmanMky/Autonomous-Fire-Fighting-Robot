@@ -55,6 +55,10 @@ _SECTION_KEYS: dict[str, frozenset[str]] = {
             "robot_lost_grace_frames",
             "max_obstacle_replans",
             "tick_interval_s",
+            "resync_frames",
+            "blocked_cell_ttl_ticks",
+            "max_spray_s",
+            "auto_reconnect",
         }
     ),
     "bluetooth": frozenset(
@@ -358,6 +362,20 @@ def _validate_controller(controller: dict[str, Any]) -> None:
         number = _as_int(controller[key], f"controller.{key}")
         if number < 0:
             raise ConfigError(f"controller.{key} must be >= 0, got {number}")
+    for optional_pos_int in ("resync_frames", "blocked_cell_ttl_ticks"):
+        if optional_pos_int in controller:
+            val = _as_int(controller[optional_pos_int], f"controller.{optional_pos_int}")
+            if val < 1:
+                raise ConfigError(
+                    f"controller.{optional_pos_int} must be >= 1, got {val}"
+                )
+    if "max_spray_s" in controller:
+        spray_s = _as_number(controller["max_spray_s"], "controller.max_spray_s")
+        if spray_s <= 0:
+            raise ConfigError(f"controller.max_spray_s must be > 0, got {spray_s}")
+    if "auto_reconnect" in controller:
+        if not isinstance(controller["auto_reconnect"], bool):
+            raise ConfigError("controller.auto_reconnect must be a boolean")
 
 
 def _validate_bluetooth(bluetooth: dict[str, Any]) -> None:

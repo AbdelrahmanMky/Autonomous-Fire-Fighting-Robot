@@ -48,7 +48,11 @@
     "settle_time_s": 0.5,
     "robot_lost_grace_frames": 3,
     "max_obstacle_replans": 3,
-    "tick_interval_s": 0.5
+    "tick_interval_s": 0.5,
+    "resync_frames": 2,
+    "blocked_cell_ttl_ticks": 10,
+    "max_spray_s": 30.0,
+    "auto_reconnect": false
   },
   "bluetooth": {
     "enabled": true,

@@ -96,6 +96,7 @@ class ErrorCode(str, Enum):
     BT_DISCONNECTED = "BT_DISCONNECTED"
     OBSTACLE = "OBSTACLE"
     INTERNAL_ERROR = "INTERNAL_ERROR"
+    SPRAY_TIMEOUT = "SPRAY_TIMEOUT"
 
 
 class Command(str, Enum):
