@@ -495,7 +495,7 @@ def test_mini_closed_loop_electrical_room_fire_never_sends_w() -> None:
 
 
 def test_production_packages_never_import_simulation() -> None:
-    production_dirs = ("navigation", "bluetooth", "shared")
+    production_dirs = ("navigation", "bluetooth", "shared", "controller")
     offenders: list[str] = []
 
     for pkg in production_dirs:

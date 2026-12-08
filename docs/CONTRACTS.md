@@ -76,11 +76,21 @@ Include `"schema_version": 1`. Required keys are never missing (use `null`, not 
 `IDLE`, `PLANNING`, `NAVIGATING`, `ARRIVED`, `SPRAYING`, `SAFETY_HOLD`, `OBSTACLE_BLOCKED`, `COMPLETED`, `COMMUNICATION_ERROR`, plus **`PLANNING_ERROR`** (no reachable standoff / invalid input / robot not detected / config error / internal error; distinguished by `error_code`).
 
 - **Returned directly by `navigation.planner.compute_decision` (M4):** `IDLE`, `NAVIGATING`, `ARRIVED`, `SPRAYING`, `SAFETY_HOLD`, `COMPLETED`, `PLANNING_ERROR`.
-- **Owned by `controller/state_machine.py` (M7):** `PLANNING`, `OBSTACLE_BLOCKED`, `COMMUNICATION_ERROR`.
+- **Owned by `controller/state_machine.py` (M7):** `PLANNING` (internal dispatch transition), `OBSTACLE_BLOCKED` (entered on Arduino `O`, holds during obstacle replan or when `max_obstacle_replans` is reached until `reset_obstacle_block()`), `COMMUNICATION_ERROR` (entered on `ACK_TIMEOUT` or `BT_DISCONNECTED`), plus latched `SAFETY_HOLD` on `SPRAY_TIMEOUT` until `reset_hold()`.
 
 `ARRIVED` means the robot is at the standoff cell **and** its heading faces the fire. Reaching an adjacent cell is not enough. When a standoff cell is 4-adjacent to more than one cell of the selected fire cluster, the face-the-fire tie-break selects the adjacent fire cell requiring the **fewest 90-degree turns** from the robot's arrival heading, breaking ties by **smallest `(row, col)`** of the fire cell.
 
-**Pump authority & error shutoff rule:** in `ARRIVED` (when `water_allowed` is `true` and `context.pump_on` is `false`), `compute_decision` suggests `next_command = "W"`. However, the controller's centralized **pump interlock** (M7) has the final say before any `W` byte is ever sent over Bluetooth. When `water_allowed` is `false`, `compute_decision` never outputs `"W"` in `next_command` or `commands_queue`. Whenever `context.pump_on` is `true` and `compute_decision` returns `PLANNING_ERROR` (`ROBOT_NOT_DETECTED`, `INVALID_INPUT`, `NO_REACHABLE_STANDOFF`, `CONFIG_ERROR`, or `INTERNAL_ERROR`), `next_command` is set to `"X"` (`"X"` takes priority over `"S"` in the single `next_command` field; when `context.moving` is also `true`, the M7 controller must send `"S"` and `"X"`).
+**Pump authority, centralized interlock (`may_send_water`), & error shutoff rule:** in `ARRIVED` (when `water_allowed` is `true` and `context.pump_on` is `false`), `compute_decision` suggests `next_command = "W"`. Before transmitting `"W"`, `controller.state_machine.may_send_water(decision, state)` enforces that **all** of the following hold simultaneously:
+
+1. Planner `action_state == "ARRIVED"`.
+2. `decision["water_allowed"] is True` (never `False` or `None`).
+3. `robot_position == target_standoff_cell` and `robot_heading` faces an orthogonally adjacent cell of `selected_fire_cluster`.
+4. Controller is not in `COMMUNICATION_ERROR`.
+5. `BluetoothSender` is connected.
+6. `BluetoothSender` is not `uncertain` and has zero pending acks.
+7. Robot pose was freshly observed in the current tick (not stale).
+
+Any failure refuses `"W"` and transitions to `SAFETY_HOLD`. When `water_allowed` is `false`, `compute_decision` never outputs `"W"` in `next_command` or `commands_queue`. Whenever `context.pump_on` is `true` and `compute_decision` returns `PLANNING_ERROR` (`ROBOT_NOT_DETECTED`, `INVALID_INPUT`, `NO_REACHABLE_STANDOFF`, `CONFIG_ERROR`, or `INTERNAL_ERROR`), `next_command` is set to `"X"` (`"X"` takes priority over `"S"` in the single `next_command` field; when `context.moving` is also `true`, the M7 controller sends `"S"` and `"X"`).
 
 ### Fire cluster object & multi-zone rule
 
@@ -114,7 +124,17 @@ Each entry in `fire_clusters`, `unreachable_clusters`, and `selected_fire_cluste
 
 `error_code` enum:
 
-`INVALID_INPUT`, `ROBOT_NOT_DETECTED`, `ROBOT_IN_FIRE_CELL`, `NO_REACHABLE_STANDOFF`, `CONFIG_ERROR`, `ACK_TIMEOUT`, `BT_DISCONNECTED`, `OBSTACLE`, `INTERNAL_ERROR`.
+`INVALID_INPUT`, `ROBOT_NOT_DETECTED`, `ROBOT_IN_FIRE_CELL`, `NO_REACHABLE_STANDOFF`, `CONFIG_ERROR`, `ACK_TIMEOUT`, `BT_DISCONNECTED`, `OBSTACLE`, `INTERNAL_ERROR`, `SPRAY_TIMEOUT`.
+
+### `main.py` CLI exit codes
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | Success / mission completed (`IDLE` / `COMPLETED`, `--list-scenarios`, or `--once` in normal active state) |
+| `1` | Runtime error (unhandled exception, or terminal `PLANNING_ERROR` / `OBSTACLE_BLOCKED`) |
+| `2` | CLI / config error (bad config, unknown scenario, `--real-bt` with mock vision, or missing `vision.detector` / `cv2`) |
+| `3` | `COMMUNICATION_ERROR` (initial Bluetooth connection failure or terminal `ACK_TIMEOUT` / `BT_DISCONNECTED`) |
+| `4` | `SAFETY_HOLD` terminal state (e.g. `water_allowed=false`, `ROBOT_IN_FIRE_CELL`, or `SPRAY_TIMEOUT`) |
 
 State-file writing is **atomic** (write a temp file in the same directory, then `os.replace`) so the dashboard never reads half a file. A failed write is logged and does not crash the main loop.
 
@@ -186,7 +206,11 @@ Member 2 **adds** the `priority`, `navigation`, `controller`, `bluetooth`, `visi
     "settle_time_s": 0.5,
     "robot_lost_grace_frames": 3,
     "max_obstacle_replans": 3,
-    "tick_interval_s": 0.5
+    "tick_interval_s": 0.5,
+    "resync_frames": 2,           // optional >= 1; stable vision frames after timeout/reconnect
+    "blocked_cell_ttl_ticks": 10, // optional >= 1; temporary obstacle block lifetime
+    "max_spray_s": 30.0,          // optional > 0; pump watchdog timeout -> SPRAY_TIMEOUT
+    "auto_reconnect": false       // optional bool; at most 1 reconnect attempt per tick
   },
   "bluetooth": {
     "enabled": true,
@@ -220,7 +244,7 @@ Hard errors (`ConfigError`, clear key path in the message):
 - `zones.default` has `weight` and `water_allowed` and must not list cells.
 - `priority.w1`, `w2`, `w3` are finite numbers.
 - Navigation flags are booleans. `min_fire_conf` is a finite number in `[0, 1]`.
-- Controller times are `>= 0`. `robot_lost_grace_frames` and `max_obstacle_replans` are integers `>= 0`.
+- Controller times are `>= 0`. `robot_lost_grace_frames` and `max_obstacle_replans` are integers `>= 0`. Optional `resync_frames` and `blocked_cell_ttl_ticks` are integers `>= 1` (defaults `2` and `10`). Optional `max_spray_s` is a finite number `> 0` (default `30.0`). Optional `auto_reconnect` is a boolean (default `false`). All shipped values are `EXAMPLE_UNAPPROVED`.
 - `bluetooth.mock` and `bluetooth.enabled` are booleans. `port` is a non-empty string. Timeouts are `> 0`. `ack_timeout_s` includes `F`, `L`, `R`, `S`, `W`, and `X`. Optional `bluetooth.ack_commands` (default `["F", "L", "R", "S", "W", "X"]`) must be a duplicate-free list of commands from `{F, L, R, S, W, X}`; commands omitted from `ack_commands` are sent without adding a pending-ack entry (supporting firmware that only replies `K` to `F/L/R`, open question Q8). Optional `bluetooth.command_log_size` is an integer `> 0`.
 - `vision.source` is `"mock"` or `"detector"`. `vision.scenario` is a non-empty string.
 - `output.state_path` and `output.mirror_path` are non-empty strings.
