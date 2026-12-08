@@ -28,22 +28,23 @@ Checkbox convention: `[ ]` = open, `[x]` = Done (or explicitly closed as blocked
 
 | Item | State |
 |------|--------|
-| Milestone | **M6 complete** (M0–M6 done). M7 has not started. |
-| Project directory | Scaffold, contracts, example config, loader, models, pure `navigation/` planner stack, `bluetooth/` transport + sender + mock Arduino + `navigation/bt_sender.py` shim, `simulation/` (`world.py`, `mock_vision.py`, `scenarios.py`), and M0–M6 unit/property/fuzz/simulation tests. No `controller/` state machine or `main.py` yet. |
-| `pytest -q` | **242 passed in 1.95s** (2026-12-07, `.venv`, exit code 0). Output below. |
-| Physical robot / real BT | **Not verified.** This run used no hardware. |
+| Milestone | **M7 complete** (M0–M7 done). M8 has not started. |
+| Project directory | Scaffold, contracts, example config, loader, models, pure `navigation/` stack, `bluetooth/` transport + sender + mock Arduino + `navigation/bt_sender.py` shim, `simulation/` world + mock vision + 15 scenarios, `controller/` (`state_writer.py`, `state_machine.py`), `main.py` CLI & `build_controller`, and M0–M7 test suites. Dedicated `tests/test_integration.py` (M8) and final docs (M9) remain. |
+| `pytest -q` | **312 passed in 5.40s** (2026-12-08, `.venv`, exit code 0). Output below. |
+| Physical robot / real BT | **Not verified.** This run used no hardware and no camera. |
 | This checklist approval | Approved, including the six extra test-matrix rows below. |
 
-### M6 `pytest -q` output
+### M7 `pytest -q` output
 
 Command: `.\.venv\Scripts\python.exe -m pytest -q`
 
 ```
-........................................................................ [ 29%]
-........................................................................ [ 59%]
-........................................................................ [ 89%]
-..........................                                               [100%]
-242 passed in 1.95s
+........................................................................ [ 23%]
+........................................................................ [ 46%]
+........................................................................ [ 69%]
+........................................................................ [ 92%]
+........................                                                 [100%]
+312 passed in 5.40s
 ```
 
 ---
@@ -59,19 +60,19 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q`
 | R5 | Connected-components clustering of adjacent fire cells | Playbook M2 step 1 | M1 | 4-dir only; diagonals not merged; deterministic IDs | [x] Done — `navigation/clustering.py` + `tests/test_clustering.py` |
 | R6 | `Priority = w1·Zone_Weight + w2·Fire_Size − w3·BFS_Distance`, pick highest | Tech p2, Playbook M2 step 2 | M2 | Deterministic tie-breaks; unreachable excluded | [x] Done — `navigation/priority.py` + `tests/test_priority.py` |
 | R7 | Safe standoff = nearest free corridor cell adjacent to the fire; never enter flames | Playbook M2 step 3 | M2 | Path never contains fire/wall/OOB cells | [x] Done — `navigation/priority.py` + `navigation/pathfinding.py` + S1 property tests |
-| R8 | `water_allowed == false` → `action_state = "SAFETY_HOLD"`, never send `W` | Playbook M2 step 3 | M4 | Planner + controller + sender interlock | [x] Done (planner level) — `compute_decision` enforces `SAFETY_HOLD` and never outputs `W`; S2 stays open until M7 when controller & sender interlocks also exist |
+| R8 | `water_allowed == false` → `action_state = "SAFETY_HOLD"`, never send `W` | Playbook M2 step 3 | M4 | Planner + controller + sender interlock | [x] Done — enforced across planner (`compute_decision`), controller (`may_send_water`), and sender (`pump_permitted`) |
 | R9 | BFS from robot cell to standoff; compare heading to next step → `F/L/R` | Playbook M2 step 4 | M2 (BFS), M3 (commands) | Shortest path + command translator incl. face-fire | [x] Done — M2 BFS (`navigation/pathfinding.py`) + M3 `F/L/R` & face-fire translator (`navigation/command_translator.py`) |
-| R10 | On arrival send `W` until fire clears, then `X` | Playbook M2 step 4 | M4 / M7 | ARRIVED → SPRAYING → COMPLETED with `X` | [ ] In progress — planner `ARRIVED` (`"W"`) → `SPRAYING` → `COMPLETED` (`"X"`) verified in M4; M7 controller state machine still pending |
+| R10 | On arrival send `W` until fire clears, then `X` | Playbook M2 step 4 | M4 / M7 | ARRIVED → SPRAYING → COMPLETED with `X` | [x] Done — `ARRIVED` (`"W"`) → `SPRAYING` → `COMPLETED` (`"X"`) → `IDLE` verified in `controller/state_machine.py` + `tests/test_state_machine.py` |
 | R11 | `pyserial`, HC-05, 9600 baud, 1 ASCII byte per command, `mock=True` mode | Playbook M2 step 5 + Rule 3 | M0 (notes), M5 | Canonical key `bluetooth.mock`; real failure never falls back to mock | [x] Done — `bluetooth/transport.py` & `bluetooth/bt_sender.py` (lazy `pyserial`, 9600 baud, 1 ASCII byte, no mock fallback; physical HC-05 not verified) |
 | R12 | Laptop→Arduino: `F L R S W X`. Arduino→Laptop: `K O B` | Playbook §4 | M0 (contract), M5 | Reject `W1`/`W0`; document in CONTRACTS | [x] Done — enforced in `BluetoothSender` & tested in `tests/test_bluetooth.py` |
 | R13 | `compute_decision(vision_state) -> dict` in `navigation/planner.py` | Playbook M2 | M4 | Pure function; no I/O; never raises | [x] Done — `navigation/planner.py` (re-exported in `navigation/__init__.py`); pure, no I/O, 250-input fuzz tested |
 | R14 | Output JSON to M3: `action_state, selected_fire_zone, target_standoff_cell, path, next_command, water_allowed` (+ schema v1 extras) | Playbook M2 hand-off | M4 | Required keys always present (`null` not omission) | [x] Done — all `DECISION_KEYS` always present and strict-JSON serializable |
 | R15 | Input from M1: `{status, fire_cells, robot}` shape | Playbook M1 hand-off | M4 | Defensive validation; bad cells → warnings | [x] Done — structural errors → `INVALID_INPUT`; bad fire cells dropped with `warnings` |
 | R16 | Member 3 Simulation Mode can call `compute_decision()` step-by-step | Playbook M3 step 2 | M7 | Planner stays importable and pure | [x] Done — `navigation` AST-verified isolated from `simulation/`, and step-by-step `compute_decision()` calls over `SimulatedWorld` verified in `tests/test_simulation.py` |
-| R17 | Dashboard reads live state from `main.py` via shared `state.json` (or API) | Playbook M3 step 1 | M0 (path), M7 | Default `shared/state.json`; mirror `outputs/navigation_state.json`; atomic write | [ ] Not started |
-| R18 | Dashboard shows a command log | Playbook M3 step 1 | M7 | `command_log` in state output | [ ] Not started |
-| R19 | Test alone with fake vision JSONs: 1 fire, 2 fires/zone weights, electrical room, blocked corridor | Playbook M2 test | M4 (unit), M8 (E2E) | Scenarios in §7 yield documented decisions | [x] Done (unit + scenarios) — verified in M4 `tests/test_planner.py` and M6 `simulation/scenarios.py` + `tests/test_simulation.py` (all 15 named scenarios + mini closed-loop); full controller E2E in M8 still pending |
-| R20 | Integration: `main.py` with `mock_bt=True`; then real COM, `mock_bt=False` | Playbook §5 | M7 (CLI), M8 (E2E) | CLI flags; mock closed-loop verified; real BT config-only | [ ] Not started |
+| R17 | Dashboard reads live state from `main.py` via shared `state.json` (or API) | Playbook M3 step 1 | M0 (path), M7 | Default `shared/state.json`; mirror `outputs/navigation_state.json`; atomic write | [x] Done — `AtomicStateWriter` writes `output.state_path` and mirrors to `output.mirror_path` via same-dir temp file + `os.replace` (`tests/test_state_writer.py`) |
+| R18 | Dashboard shows a command log | Playbook M3 step 1 | M7 | `command_log` in state output | [x] Done — bounded sender `command_log` merged and written on every controller tick |
+| R19 | Test alone with fake vision JSONs: 1 fire, 2 fires/zone weights, electrical room, blocked corridor | Playbook M2 test | M4 (unit), M8 (E2E) | Scenarios in §7 yield documented decisions | [x] Done (unit + scenarios + smoke) — verified in M4, M6, and M7 `build_controller` smoke tests; dedicated M8 `test_integration.py` still pending |
+| R20 | Integration: `main.py` with `mock_bt=True`; then real COM, `mock_bt=False` | Playbook §5 | M7 (CLI), M8 (E2E) | CLI flags; mock closed-loop verified; real BT config-only | [ ] In progress — **mock part Done** (`main.py --scenario one_fire --mock-bt` & CLI flags verified in `tests/test_main.py`); real HC-05 COM hardware step blocked on hardware |
 | R21 | Arduino keeps ultrasonic stop (`O`) and flame (`B`) independent of the laptop | Playbook M4, Tech p2 | M5 | Contract + mock behavior; laptop does not replace local safety | [ ] In progress — mock behavior covered (`tests/test_bluetooth.py`), firmware contract pending M9 (`docs/ARDUINO_CONTRACT.md`) |
 | R22 | Do not retrain CNN, no second camera — out of scope for M2 | Tech p2 | M4 / M9 | Scope stated in README; no vision training code | [ ] Not started |
 
@@ -100,16 +101,16 @@ Each invariant must be enforced in code **and** covered by at least one test.
 | # | Invariant | Status |
 |---|-----------|--------|
 | S1 | Robot path never contains a fire cell, wall cell, or out-of-bounds cell | [x] Done — enforced in `bfs_path` / `select_target` and verified across walled scenarios in `tests/test_bfs.py` & `tests/test_priority.py` |
-| S2 | `W` is never sent when `water_allowed == false` (planner **and** controller **and** sender) | [ ] Open until M7 — planner-level (M4) and sender-level (M5) verified; stays open until M7 when controller interlock also exists |
-| S3 | `W` is never sent before arrival at the standoff **and** facing the fire | [ ] In progress — planner only suggests `W` at standoff AND facing fire (M4), and sender blocks `W` unless `pump_permitted` (M5); M7 controller interlock still pending |
-| S4 | `X` is sent whenever spraying stops for **any** reason (fire cleared, comm error, obstacle, safety hold, shutdown) | [ ] In progress — planner emits `X` on fire cleared, `SAFETY_HOLD`, and `PLANNING_ERROR` when `pump_on` (M4), and sender always permits `X` (M5); M7 controller transitions & shutdown still pending |
-| S5 | No movement command is sent while a previous movement is un-acked (except `S`) | [x] Done (sender level) — FIFO `pending_acks` queue rejects `F/L/R/W` with `AckPendingError` while allowing emergency `S` and pump-off `X` (`tests/test_bluetooth.py`); M7 controller loop still pending |
-| S6 | A timeout never triggers an automatic movement retry | [x] Done — `wait_for_ack` returns `TIMEOUT`, sets `uncertain=True` without resending, and `UncertainStateError` blocks `F/L/R` until `clear_uncertain()` |
-| S7 | Unknown/invalid robot pose → no movement | [x] Done (planner level) — `compute_decision` never emits `F/L/R` on missing/invalid pose (`S` only if `context.moving`, else `None`); M7 grace-frame controller check still pending |
-| S8 | Real BT failure → explicit error, never silent mock fallback | [x] Done — `BluetoothConnectionError` raised on real open/I/O failure or `enabled=false`; `MockArduinoTransport` is never instantiated (`tests/test_bluetooth.py`) |
+| S2 | `W` is never sent when `water_allowed == false` (planner **and** controller **and** sender) | [x] Done — enforced and tested at all three layers: planner (`test_planner.py`), controller `may_send_water` (`test_state_machine.py`), and sender `pump_permitted` (`test_bluetooth.py`) |
+| S3 | `W` is never sent before arrival at the standoff **and** facing the fire | [x] Done — planner only suggests `W` at standoff + facing fire, `may_send_water` independently checks standoff + `is_facing_fire`, and sender blocks `W` until permitted |
+| S4 | `X` is sent whenever spraying stops for **any** reason (fire cleared, comm error, obstacle, safety hold, shutdown) | [x] Done — verified on fire cleared, ack timeout, disconnect, async obstacle, `SAFETY_HOLD`, `SPRAY_TIMEOUT` watchdog, `shutdown()`, `KeyboardInterrupt`, and unexpected `step()` exceptions (with per-tick `X` retry on timeout) |
+| S5 | No movement command is sent while a previous movement is un-acked (except `S`) | [x] Done — controller sends at most 1 command per tick and waits for ack (`test_state_machine.py`), and sender FIFO queue blocks `F/L/R/W` while pending (`test_bluetooth.py`) |
+| S6 | A timeout never triggers an automatic movement retry | [x] Done — `wait_for_ack` returns `TIMEOUT` without resending, `UncertainStateError` blocks `F/L/R`, and controller enters `COMMUNICATION_ERROR` requiring `resync_frames` stable poses before `clear_uncertain()` |
+| S7 | Unknown/invalid robot pose → no movement | [x] Done — planner never emits `F/L/R` on missing/invalid pose, and controller holds during `robot_lost_grace_frames` / `VISION_ERROR` before escalating with `S` (if moving) and zero movement |
+| S8 | Real BT failure → explicit error, never silent mock fallback | [x] Done — `BluetoothConnectionError` raised on real open/I/O failure or `enabled=false`; `MockArduinoTransport` is never instantiated (`test_bluetooth.py`, `test_main.py`) |
 | S9 | `W1`/`W0` or any non-protocol string is rejected | [x] Done — `InvalidCommandError` rejects `W1`, `W0`, lowercase, multi-char, `bytes`, `None`, and ints with zero bytes written |
-| S10 | On `O`: no further movement until replanned from fresh vision | [ ] Not started |
-| S11 | `main.py` always disconnects BT and sends `X`/`S` in `finally` on exit/Ctrl-C | [ ] Not started |
+| S10 | On `O`: no further movement until replanned from fresh vision | [x] Done — controller stops movement, marks ahead cell blocked with TTL, waits `settle_time_s`, and replans from fresh vision up to `max_obstacle_replans` (`test_state_machine.py`) |
+| S11 | `main.py` always disconnects BT and sends `X`/`S` in `finally` on exit/Ctrl-C | [x] Done — idempotent `controller.shutdown()` runs in `finally` and on `KeyboardInterrupt`/`SIGTERM` (`test_main.py`, `test_state_machine.py`) |
 
 ---
 
@@ -189,12 +190,12 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 
 | Acceptance | Status |
 |------------|--------|
-| `state_machine.py`, `main.py` + tests | [ ] Not started |
-| All transitions in plan §5 | [ ] Not started |
-| Pump interlock | [ ] Not started |
-| Atomic JSON state write | [ ] Not started |
-| CLI: `--scenario`, `--config`, `--mock-bt`/`--real-bt`, `--max-ticks`, `--once` | [ ] Not started |
-| Clean shutdown (`finally`: disconnect, `X`/`S`) | [ ] Not started |
+| `state_machine.py`, `main.py` + tests | [x] Done — `controller/state_writer.py`, `controller/state_machine.py`, `main.py`, `tests/test_state_writer.py`, `tests/test_state_machine.py`, `tests/test_main.py` |
+| All transitions in plan §5 | [x] Done — dedicated test per transition row in `tests/test_state_machine.py` |
+| Pump interlock | [x] Done — `may_send_water` tested across all refusal conditions separately |
+| Atomic JSON state write | [x] Done — same-dir temp file + `os.replace` + mirror path + non-fatal error handling verified |
+| CLI: `--scenario`, `--config`, `--mock-bt`/`--real-bt`, `--max-ticks`, `--once` | [x] Done — incl. `--list-scenarios`, `--vision-source`, `--port`, `--camera-index`, `--tick-interval`, `--state-path`, `--log-level`, and `build_controller` |
+| Clean shutdown (`finally`: disconnect, `X`/`S`) | [x] Done — verified on normal exit, runtime exception, and `KeyboardInterrupt`/`SIGTERM` |
 
 ### M8 — Integration tests
 
@@ -224,7 +225,7 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 | BFS shortest path | [x] Done — M2 `tests/test_bfs.py` |
 | Blocked corridors | [x] Done — M2 `tests/test_bfs.py` & M4 `tests/test_planner.py` |
 | Standoff selection | [x] Done — M2 `tests/test_priority.py` |
-| Electrical-room safety | [x] Done (planner level) — M4 `tests/test_planner.py`; S2/M7 controller & sender interlocks still pending |
+| Electrical-room safety | [x] Done — verified across planner (M4), sender (M5), controller (M7), and `build_controller` smoke tests |
 | 4 headings | [x] Done — M3 `tests/test_command_translator.py` & M4 `tests/test_planner.py` |
 | 180° turns | [x] Done — M3 `tests/test_command_translator.py` |
 | Invalid input | [x] Done — M4 `tests/test_planner.py` (incl. 250-case fuzz suite) |
@@ -234,20 +235,20 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 | `O` response | [x] Done — M5 `tests/test_bluetooth.py` |
 | `B` recording | [x] Done — M5 `tests/test_bluetooth.py` |
 | Timeout | [x] Done — M5 `tests/test_bluetooth.py` |
-| Pump interlock | [ ] In progress — M5 sender-level `PumpInterlockError` verified; M7 controller `may_send` interlock still pending |
-| Full E2E | [ ] In progress — M6 mini closed-loop verified (`one_fire`, `large_cluster`, `blocked_corridor`, `obstacle_mid_path`, `electrical_room_fire`); full controller + state-file E2E in M8 still pending |
+| Pump interlock | [x] Done — M5 sender `PumpInterlockError` & M7 controller `may_send_water` (`tests/test_state_machine.py`) |
+| Full E2E | [ ] In progress — M6 mini closed-loop & M7 `build_controller` smoke tests verified; dedicated M8 `tests/test_integration.py` suite still pending |
 | Determinism | [x] Done — 100× determinism verified across clustering (`test_clustering.py`), BFS (`test_bfs.py`), and priority (`test_priority.py`) |
-| Config validation | [x] Done — M0 `tests/test_config_loader.py` & `tests/test_models.py` |
-| Atomic state write | [ ] Not started |
+| Config validation | [x] Done — M0 `tests/test_config_loader.py` & `tests/test_models.py` (+ M7 `ack_commands` & controller keys) |
+| Atomic state write | [x] Done — M7 `tests/test_state_writer.py` |
 | `W1`/`W0` rejected | [x] Done — M0 `Command.parse` & M5 sender `InvalidCommandError` (`tests/test_bluetooth.py`) |
 | 5×5 and 6×6 | [x] Done — M0 loader + M1–M6 grid, clustering, BFS, priority, translator, planner, and `five_by_five_grid` scenario tests |
 | Fire on robot cell | [x] Done — M4 `tests/test_planner.py` (`SAFETY_HOLD` + `"S"` + `ROBOT_IN_FIRE_CELL`) |
 | Fire on wall | [x] Done — M1 `tests/test_clustering.py` & M4 `tests/test_planner.py` |
-| `ARRIVED` only when at standoff AND facing fire | [x] Done (planner level) — M3 `tests/test_command_translator.py` & M4 `tests/test_planner.py`; M7 controller check still pending |
+| `ARRIVED` only when at standoff AND facing fire | [x] Done — M3 translator, M4 planner, and M7 controller `may_send_water` interlock |
 | `SAFE` / `SMOKE` status → no dispatch | [x] Done — M4 `tests/test_planner.py` |
-| `robot_lost_grace_frames` behavior | [ ] Not started |
-| `max_obstacle_replans` limit | [ ] Not started |
-| `POSE_MISMATCH` warning when observed pose ≠ expected | [ ] Not started |
+| `robot_lost_grace_frames` behavior | [x] Done — M7 `tests/test_state_machine.py` |
+| `max_obstacle_replans` limit | [x] Done — M7 `tests/test_state_machine.py` |
+| `POSE_MISMATCH` warning when observed pose ≠ expected | [x] Done — M7 `tests/test_state_machine.py` |
 | Sender-level rejection of `W` when interlock is violated | [x] Done — M5 `tests/test_bluetooth.py` (`PumpInterlockError`) |
 
 ---
@@ -298,9 +299,9 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 |-----------|--------|
 | All milestones M0–M9 complete | [ ] Not started |
 | `pytest -q` fully green with **real** output shown | [ ] Not started |
-| `python main.py --scenario one_fire --mock-bt` runs closed-loop to `COMPLETED` and writes a valid state file | [ ] Not started |
-| Every safety invariant (S1–S11) has at least one test | [ ] Not started |
-| No hardware needed for any test | [ ] Not started |
+| `python main.py --scenario one_fire --mock-bt` runs closed-loop to `COMPLETED` and writes a valid state file | [x] Done — verified live (`EXIT=0`) and in `tests/test_main.py` |
+| Every safety invariant (S1–S11) has at least one test | [x] Done — S1–S11 enforced and covered across M2–M7 test suites |
+| No hardware needed for any test | [x] Done — 312 tests pass with zero hardware and zero real sleeps |
 | Open questions documented; every assumption labeled | [ ] In progress — `docs/OPEN_QUESTIONS.md` updated through M1 (Q1–Q14); still unanswered by the team |
 | README accurate: nothing claimed that wasn’t run | [ ] Not started |
 | Physical robot **not** claimed to work | [x] Policy in force (no hardware verification claimed) |
@@ -320,4 +321,4 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 
 ---
 
-*M6 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M7** only.*
+*M7 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M8** only.*
