@@ -1,12 +1,41 @@
+# --- Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+
+# --- Virtual environments
 .venv/
 venv/
-*.egg-info/
+env/
 
-# Runtime output. Keep the directory via .gitkeep.
+# --- Secrets (API keys go in environment variables or .env - never in code)
+.env
+.env.*
+!.env.example
+secrets.toml
+.streamlit/secrets.toml
+
+# --- Runtime output. Keep the directory via .gitkeep.
 outputs/*
 !outputs/.gitkeep
+
+# --- Runtime files written by the controller, vision and run_system.py during live runs
 shared/state.json
+shared/live_state.json
+shared/latest_frame.jpg
+shared/active_map.json
+shared/*.tmp
+tests/_fake_weights.pt
+
+# --- IDEs
+.vscode/
+.idea/
+*.swp
+
+# --- OS junk
+.DS_Store
+Thumbs.db
+desktop.ini

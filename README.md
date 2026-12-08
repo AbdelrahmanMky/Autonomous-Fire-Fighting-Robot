@@ -7,6 +7,36 @@ Subsystem for the **Autonomous Fire-Fighting Robot for Malls** team project (Mem
 
 ---
 
+## 0. Full System Quick Start (all members, Windows cmd)
+
+```bat
+python -m pip install -r requirements.txt -r requirements-dev.txt
+REM Dashboard only (select "Simulation Mode")
+python run_system.py sim
+REM main.py mock scenario + mock BT + dashboard
+python run_system.py demo --scenario one_fire
+REM Live webcam fire + virtual robot that drives cell by cell (mock BT, no hardware)
+python run_system.py camera --camera 0 --virtual-robot 5,0,N
+REM Camera + ArUco pose + real HC-05
+python run_system.py hardware --port COM5 --camera 0
+```
+
+Open http://localhost:8501 and select **Live Mode** for `demo` / `camera` / `hardware`. `Ctrl+C` stops everything;
+`main.py` still runs its normal shutdown (`X`, `S`, disconnect). `python run_system.py <mode> --dry-run` prints the
+exact commands. The direct commands (`python main.py ...`, `streamlit run dashboard/app.py`) are unchanged.
+
+| Module | Path | Notes |
+|---|---|---|
+| Dashboard + Simulation Mode | `dashboard/` | Reads `shared/state.json` (schema_v1), then legacy `shared/live_state.json`, plus `shared/latest_frame.jpg`. |
+| RAG emergency co-pilot | `rag/` | Offline SOP retrieval; optional Gemini/Groq key. |
+| Vision (Member 1) | `vision/detector.py` | `get_vision_state(frame)`; exports the HUD frame to `shared/latest_frame.jpg` (atomic, max 5 FPS). `VISION_VIRTUAL_ROBOT="row,col,HEADING"` is the start pose of a virtual robot; with `--mock-bt` it moves on every acknowledged `F`/`L`/`R` (`vision/virtual_robot.py`). With `--real-bt` the pose comes from ArUco only. |
+| Config views | `shared/config_loader.py` / `shared/dashboard_config.py` | Member 2's strict validator (controller) / lenient render view (dashboard, RAG, vision). Same `shared/config.json`. |
+| Launcher | `run_system.py` | `demo` also writes `shared/active_map.json` so Live Mode draws the scenario's own grid. |
+
+Extra checks: `python tests/test_vision_detector.py`, `python tests/verify_rag_e2e.py`, `python tests/benchmark.py --assert`.
+
+---
+
 ## 1. Project Purpose & Scope
 
 Member 2 receives grid-space fire detections and robot pose from **Member 1** (Vision), plans the safest/highest-priority target and shortest path, translates moves into single-byte commands, transmits them over HC-05 Bluetooth to **Member 4** (Arduino), and publishes atomic schema-v1 JSON state for **Member 3** (Dashboard).
