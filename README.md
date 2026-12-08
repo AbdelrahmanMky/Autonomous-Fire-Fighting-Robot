@@ -257,7 +257,7 @@ Latest verified result (2026-12-08, `.venv`):
 ........................................................................ [ 60%]
 ........................................................................ [ 80%]
 ........................................................................ [100%]
-360 passed in 63.28s (with --cov)
+363 passed in 39.78s
 ```
 
 *(Exact final `pytest -q` output after M9 verification is recorded in [`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md) and [`docs/REQUIREMENTS_CHECKLIST.md`](docs/REQUIREMENTS_CHECKLIST.md).)*

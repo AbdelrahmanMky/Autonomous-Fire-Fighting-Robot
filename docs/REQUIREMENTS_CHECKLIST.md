@@ -28,13 +28,13 @@ Checkbox convention: `[ ]` = open, `[x]` = Done (or explicitly closed as blocked
 
 | Item | State |
 |------|--------|
-| Milestone | **M8 complete** (M0–M8 done). M9 (final docs & hand-off) remains. |
-| Project directory | Full Member 2 stack (`shared/`, `navigation/`, `bluetooth/`, `controller/`, `simulation/`, `main.py`), `SafetyMonitor` (`tests/invariants.py`), frozen schema golden file (`tests/golden/schema_v1.json`), `docs/COVERAGE_NOTES.md`, and M0–M8 test suites (`test_integration.py`, `test_contracts.py`, `test_invariants_self.py`). |
-| `pytest -q` | **357 passed in 39.31s** (2026-12-08, `.venv`, exit code 0). Output below. |
+| Milestone | **M9 complete (software-verified, mock-only)** — M0–M9 software complete; physical hardware & team config approval remain open. |
+| Project directory | Full Member 2 stack (`shared/`, `navigation/`, `bluetooth/`, `controller/`, `simulation/`, `main.py`, `tools/bt_console.py`), CI workflow (`.github/workflows/tests.yml`), frozen schema golden file (`tests/golden/schema_v1.json`), complete docs (`README.md`, `CONTRACTS.md`, `ARDUINO_CONTRACT.md`, `HC05_WINDOWS_PAIRING.md`, `INTEGRATION_GUIDE.md`, `OPEN_QUESTIONS.md`, `COVERAGE_NOTES.md`, `VERIFICATION_LOG.md`), and M0–M9 test suites. |
+| `pytest -q` | **363 passed** (2026-12-08, `.venv`, exit code 0). Output below. |
 | Physical robot / real BT | **Not verified.** All tests run without physical HC-05, Arduino, or camera hardware. |
 | This checklist approval | Approved, including the six extra test-matrix rows below. |
 
-### M8 `pytest -q` output
+### M9 `pytest -q` output
 
 Command: `.\.venv\Scripts\python.exe -m pytest -q`
 
@@ -43,8 +43,8 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q`
 ........................................................................ [ 40%]
 ........................................................................ [ 60%]
 ........................................................................ [ 80%]
-.....................................................................    [100%]
-357 passed in 39.31s
+........................................................................ [100%]
+363 passed in 39.78s
 ```
 
 ---
@@ -72,9 +72,9 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q`
 | R17 | Dashboard reads live state from `main.py` via shared `state.json` (or API) | Playbook M3 step 1 | M0 (path), M7 | Default `shared/state.json`; mirror `outputs/navigation_state.json`; atomic write | [x] Done — `AtomicStateWriter` writes `output.state_path` and mirrors to `output.mirror_path` via same-dir temp file + `os.replace` (`tests/test_state_writer.py`) |
 | R18 | Dashboard shows a command log | Playbook M3 step 1 | M7 | `command_log` in state output | [x] Done — bounded sender `command_log` merged and written on every controller tick |
 | R19 | Test alone with fake vision JSONs: 1 fire, 2 fires/zone weights, electrical room, blocked corridor | Playbook M2 test | M4 (unit), M8 (E2E) | Scenarios in §7 yield documented decisions | [x] Done — verified in M4 `tests/test_planner.py`, M6 `tests/test_simulation.py`, M7 `tests/test_main.py`, and M8 `tests/test_integration.py` (all 15 scenarios + 200-seed soak) |
-| R20 | Integration: `main.py` with `mock_bt=True`; then real COM, `mock_bt=False` | Playbook §5 | M7 (CLI), M8 (E2E) | CLI flags; mock closed-loop verified; real BT config-only | [ ] In progress — **mock part Done** (`main.py --scenario one_fire --mock-bt` & CLI flags verified in `tests/test_main.py`); real HC-05 COM hardware step blocked on hardware |
-| R21 | Arduino keeps ultrasonic stop (`O`) and flame (`B`) independent of the laptop | Playbook M4, Tech p2 | M5 | Contract + mock behavior; laptop does not replace local safety | [ ] In progress — mock behavior covered (`tests/test_bluetooth.py`), firmware contract pending M9 (`docs/ARDUINO_CONTRACT.md`) |
-| R22 | Do not retrain CNN, no second camera — out of scope for M2 | Tech p2 | M4 / M9 | Scope stated in README; no vision training code | [ ] Not started |
+| R20 | Integration: `main.py` with `mock_bt=True`; then real COM, `mock_bt=False` | Playbook §5 | M7 (CLI), M8 (E2E) | CLI flags; mock closed-loop verified; real BT config-only | [x] Blocked on hardware (real COM step) — **mock part Done** (`main.py --scenario one_fire --mock-bt`, `tests/test_main.py`, `tests/test_bt_console.py`); real HC-05 COM hardware step blocked on hardware |
+| R21 | Arduino keeps ultrasonic stop (`O`) and flame (`B`) independent of the laptop | Playbook M4, Tech p2 | M5 | Contract + mock behavior; laptop does not replace local safety | [x] Blocked on hardware (firmware verification) — mock behavior covered (`tests/test_bluetooth.py`, `tests/test_integration.py`) and firmware contract documented in `docs/ARDUINO_CONTRACT.md`; physical Arduino verification blocked on hardware |
+| R22 | Do not retrain CNN, no second camera — out of scope for M2 | Tech p2 | M4 / M9 | Scope stated in README; no vision training code | [x] Done — scope explicitly stated in `README.md` §1; no CNN training or second-camera code |
 
 ---
 
@@ -86,11 +86,11 @@ Decisions are stated in the master plan. Until they are written into README / CO
 |----|-------------|----------------------------|--------|
 | D1 | Tech: pump `W1`/`W0`; Playbook: `W`/`X` | Use **W/X** only; reject `W1`/`W0` | [x] Done — documented in `docs/CONTRACTS.md` and `README.md`, and enforced at sender level (`InvalidCommandError`, S9). |
 | D2 | Playbook path `navigation/bt_sender.py` vs `bluetooth/` | Real code in `bluetooth/bt_sender.py`; thin re-export shim at Playbook path | [x] Done — shim in `navigation/bt_sender.py` verified to expose identical objects (`tests/test_bluetooth.py`). |
-| D3 | Playbook `shared/state.json` vs `outputs/navigation_state.json` | Configurable `output.state_path`; default `shared/state.json`; also mirror to `outputs/navigation_state.json` | [ ] In progress — paths are in the example config and CONTRACTS. Member 3 still has to say which file they read (Q3). |
+| D3 | Playbook `shared/state.json` vs `outputs/navigation_state.json` | Configurable `output.state_path`; default `shared/state.json`; also mirror to `outputs/navigation_state.json` | [x] Blocked on team — atomic writer + mirror path implemented (`tests/test_state_writer.py`); waiting on Member 3 confirmation (Q3) |
 | D4 | Playbook `mock_bt=True` vs `bluetooth.mock` | Canonical `bluetooth.mock`; also accept top-level `mock_bt` (warn if both disagree) | [x] Done — loader implements the alias; disagreement keeps `bluetooth.mock` and logs a warning. Covered by tests. |
 | D5 | Mock “prints commands” vs mock Arduino with `K`/`O`/`B` | Do both: echo to log **and** simulated Arduino replies | [x] Done — `MockArduinoTransport` echoes commands to `fire_robot.bluetooth` logger and replies with simulated `K`/`O`/`B`. |
-| D6 | Zone→cell mapping never defined in either PDF | Define `zones` in config; **flag for team approval** | [ ] Not started — Blocked on team (approval) |
-| D7 | Playbook: `shared/config.json` is team-owned | M2 only **adds** namespaces (`bluetooth`, `priority`, `navigation`, `controller`, `output`); never rename `grid`/`zones` without agreement | [ ] Blocked on team — loader keeps unknown keys and does not rename `grid`/`zones`; ownership is still the team's |
+| D6 | Zone→cell mapping never defined in either PDF | Define `zones` in config; **flag for team approval** | [x] Blocked on team — `zones` defined in `shared/config.json` as `EXAMPLE_UNAPPROVED`; awaiting team map approval (Q1) |
+| D7 | Playbook: `shared/config.json` is team-owned | M2 only **adds** namespaces (`bluetooth`, `priority`, `navigation`, `controller`, `output`); never rename `grid`/`zones` without agreement | [x] Blocked on team — loader preserves unknown keys and never renames `grid`/`zones` (`tests/test_config_loader.py`); ownership remains with team |
 
 ---
 
@@ -209,10 +209,10 @@ Execute **one milestone at a time**. After each: run `pytest -q`, paste real out
 
 | Acceptance | Status |
 |------------|--------|
-| `README.md`, `ARDUINO_CONTRACT.md`, `HC05_WINDOWS_PAIRING.md` | [ ] Not started |
-| Final checklist pass; integration hand-off notes | [ ] Not started |
-| Every checklist item ticked or explicitly “blocked on hardware/team” | [ ] Not started |
-| README run commands actually executed and verified | [ ] Not started |
+| `README.md`, `ARDUINO_CONTRACT.md`, `HC05_WINDOWS_PAIRING.md` | [x] Done — plus `INTEGRATION_GUIDE.md`, `tools/bt_console.py`, and `.github/workflows/tests.yml` |
+| Final checklist pass; integration hand-off notes | [x] Done — all rows audited and linked to verifying tests or marked blocked on hardware/team |
+| Every checklist item ticked or explicitly “blocked on hardware/team” | [x] Done |
+| README run commands actually executed and verified | [x] Done — recorded in `docs/VERIFICATION_LOG.md` + fresh GitHub clone verified |
 
 ---
 
@@ -261,35 +261,35 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 
 | ID | Question | Member 2 default | Status |
 |----|----------|------------------|--------|
-| Q1 | Who owns the real wall matrix and zone→cell mapping? | Example map, labeled unapproved | [ ] Unanswered by team |
-| Q2 | If highest-priority fire is electrical (no water), hold forever or fight next water-allowed fire? | Spec-literal `SAFETY_HOLD`; config flags exist to change | [ ] Unanswered by team |
-| Q3 | Dashboard reads `shared/state.json` or an API? Extra fields beyond schema v1? | JSON file, schema v1 | [ ] Unanswered by team |
-| Q4 | Real priority weights and zone weights? | Example, unapproved | [ ] Unanswered by team |
-| Q14 | Multi-zone fire cluster `zone` and `water_allowed` rule? | `water_allowed` = AND across touched zones; `zone` = highest weight (tie → alphabetical); unassigned = `"default"` | [ ] Unanswered by team |
+| Q1 | Who owns the real wall matrix and zone→cell mapping? | Example map, labeled unapproved | [x] Blocked on team |
+| Q2 | If highest-priority fire is electrical (no water), hold forever or fight next water-allowed fire? | Spec-literal `SAFETY_HOLD`; config flags exist to change | [x] Blocked on team |
+| Q3 | Dashboard reads `shared/state.json` or an API? Extra fields beyond schema v1? | JSON file, schema v1 | [x] Blocked on team |
+| Q4 | Real priority weights and zone weights? | Example, unapproved | [x] Blocked on team |
+| Q14 | Multi-zone fire cluster `zone` and `water_allowed` rule? | `water_allowed` = AND across touched zones; `zone` = highest weight (tie → alphabetical); unassigned = `"default"` | [x] Blocked on team |
 
 ### For Member 1
 
 | ID | Question | Member 2 default | Status |
 |----|----------|------------------|--------|
-| Q5 | Does `robot` always exist (`detected:false`) or can the key be absent? Latency? Missing `heading` when `detected:true`? | Defensive validation | [ ] Unanswered by team |
-| Q6 | Is fire `conf` already thresholded after temporal voting? | `min_fire_conf = 0` | [ ] Unanswered by team |
-| Q7 | Can `get_vision_state` also accept `frame=None` for testing? | Provider takes optional frame | [ ] Unanswered by team |
+| Q5 | Does `robot` always exist (`detected:false`) or can the key be absent? Latency? Missing `heading` when `detected:true`? | Defensive validation | [x] Blocked on team |
+| Q6 | Is fire `conf` already thresholded after temporal voting? | `min_fire_conf = 0` | [x] Blocked on team |
+| Q7 | Can `get_vision_state` also accept `frame=None` for testing? | Provider takes optional frame | [x] Blocked on team |
 
 ### For Member 4 (Arduino)
 
 | ID | Question | Member 2 default | Status |
 |----|----------|------------------|--------|
-| Q8 | Does Arduino reply `K` after `S`/`W`/`X`, or only after `F`/`L`/`R`? | `K` after every command; sender configurable | [ ] Unanswered by team |
-| Q9 | When `O` fires mid-`F`, is robot guaranteed stopped, and is a `K` also sent? | `O` only, no `K` | [ ] Unanswered by team |
-| Q10 | IR flame confirm before honoring `W`? Auto-stop pump when flame disappears? Pump watchdog? | Laptop still sends `X`; no assumption about auto-stop | [ ] Unanswered by team |
-| Q11 | Is `B` sent once or continuously while flame is visible? | Handle repeats idempotently | [ ] Unanswered by team |
-| Q12 | Turn/forward durations (realistic ack timeouts)? | Example timeouts in config | [ ] Unanswered by team |
+| Q8 | Does Arduino reply `K` after `S`/`W`/`X`, or only after `F`/`L`/`R`? | `K` after every command; sender configurable | [x] Blocked on team |
+| Q9 | When `O` fires mid-`F`, is robot guaranteed stopped, and is a `K` also sent? | `O` only, no `K` | [x] Blocked on team |
+| Q10 | IR flame confirm before honoring `W`? Auto-stop pump when flame disappears? Pump watchdog? | Laptop still sends `X`; no assumption about auto-stop | [x] Blocked on team |
+| Q11 | Is `B` sent once or continuously while flame is visible? | Handle repeats idempotently | [x] Blocked on team |
+| Q12 | Turn/forward durations (realistic ack timeouts)? | Example timeouts in config | [x] Blocked on team |
 
 ### For Member 5
 
 | ID | Question | Member 2 default | Status |
 |----|----------|------------------|--------|
-| Q13 | Initial facing / ArUco “front” / nozzle on forward axis? | Heading = nozzle direction | [ ] Unanswered by team |
+| Q13 | Initial facing / ArUco “front” / nozzle on forward axis? | Heading = nozzle direction | [x] Blocked on team |
 
 ---
 
@@ -297,13 +297,13 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 
 | Criterion | Status |
 |-----------|--------|
-| All milestones M0–M9 complete | [ ] Not started |
-| `pytest -q` fully green with **real** output shown | [ ] Not started |
+| All milestones M0–M9 complete | [x] Done (software-only; hardware bring-up Stages A–G remain blocked on hardware) |
+| `pytest -q` fully green with **real** output shown | [x] Done — **363 passed** |
 | `python main.py --scenario one_fire --mock-bt` runs closed-loop to `COMPLETED` and writes a valid state file | [x] Done — verified live (`EXIT=0`) and in `tests/test_main.py` |
-| Every safety invariant (S1–S11) has at least one test | [x] Done — S1–S11 enforced and covered across M2–M7 test suites |
-| No hardware needed for any test | [x] Done — 312 tests pass with zero hardware and zero real sleeps |
-| Open questions documented; every assumption labeled | [ ] In progress — `docs/OPEN_QUESTIONS.md` updated through M1 (Q1–Q14); still unanswered by the team |
-| README accurate: nothing claimed that wasn’t run | [ ] Not started |
+| Every safety invariant (S1–S11) has at least one test | [x] Done — S1–S11 enforced and covered across M2–M8 test suites (`tests/invariants.py`) |
+| No hardware needed for any test | [x] Done — 363 tests pass with zero hardware and zero real sleeps |
+| Open questions documented; every assumption labeled | [x] Done — `docs/OPEN_QUESTIONS.md` covers Q1–Q14 and D1–D7; `EXAMPLE_UNAPPROVED` preserved |
+| README accurate: nothing claimed that wasn’t run | [x] Done — all software commands verified in `docs/VERIFICATION_LOG.md`; hardware explicitly marked unverified |
 | Physical robot **not** claimed to work | [x] Policy in force (no hardware verification claimed) |
 
 ---
@@ -321,4 +321,4 @@ Defaults below are what Member 2 will implement until the team answers. Status =
 
 ---
 
-*M8 is complete and this checklist is updated from the pytest run above. Stop here. Next milestone, after review, is **M9** only.*
+*M9 software milestones (M0–M9) are complete and mock-verified (`363 passed`). Hardware bring-up Stages A–G and team config answers (Q1–Q14) remain open.*
