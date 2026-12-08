@@ -12,6 +12,7 @@ import copy
 import json
 import logging
 from pathlib import Path
+import signal
 import sys
 import types
 from typing import Any
@@ -385,6 +386,53 @@ def test_finally_shutdown_always_sends_x_s_and_disconnects_when_run_raises(
     assert mock.received_commands[-2:] == ["X", "S"]
 
 
+def test_sigterm_handler_triggers_clean_shutdown(
+    tmp_path: Path,
+    walled_6x6_config: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg_path, _sp, _mp = _write_temp_config(tmp_path, walled_6x6_config)
+    clock = FakeClock()
+    captured_handlers: dict[int, Any] = {}
+    captured_mock: list[MockArduinoTransport] = []
+    real_signal = signal.signal
+    real_build = main_mod.build_controller
+
+    def fake_signal(sig_num: int, handler: Any) -> Any:
+        captured_handlers[sig_num] = handler
+        return signal.SIG_DFL
+
+    def spy_build(*args: Any, **kwargs: Any) -> Any:
+        ctrl = real_build(*args, **kwargs)
+        assert isinstance(ctrl.sender.transport, MockArduinoTransport)
+        captured_mock.append(ctrl.sender.transport)
+
+        def sigterm_mid_run(*_a: Any, **_kw: Any) -> dict[str, Any]:
+            ctrl.step()
+            # Invoke the registered SIGTERM handler synchronously (no real OS kill):
+            captured_handlers[signal.SIGTERM](signal.SIGTERM, None)
+            return {}  # pragma: no cover
+
+        ctrl.run = sigterm_mid_run  # type: ignore[method-assign]
+        return ctrl
+
+    monkeypatch.setattr(signal, "signal", fake_signal)
+    monkeypatch.setattr(main_mod, "build_controller", spy_build)
+
+    code = main(
+        ["--config", str(cfg_path), "--scenario", "one_fire", "--mock-bt"],
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert real_signal is not None
+    assert signal.SIGTERM in captured_handlers
+    assert code == EXIT_OK
+    assert len(captured_mock) == 1
+    mock = captured_mock[0]
+    assert mock.is_open is False
+    assert mock.received_commands[-2:] == ["X", "S"]
+
+
 # ---------------------------------------------------------------------------
 # Mock closed-loop smoke tests through build_controller
 # ---------------------------------------------------------------------------
@@ -422,6 +470,9 @@ def test_build_controller_closed_loop_extinguishes_fires_cleanly_to_idle(
         assert world.fires == []
         assert world.violations == []
         assert world.wasted_spray == []
+        # Verify in world.history that pump was ONLY on when fire was ahead (no wasted spray)
+        # and that X is the last pump command:
+        assert any(entry["cmd"] == "W" for entry in world.history)
         pump_cmds = [c for c in mock.received_commands if c in ("W", "X")]
         assert pump_cmds and pump_cmds[-1] == "X"
         assert state_path.is_file() and mirror_path.is_file()

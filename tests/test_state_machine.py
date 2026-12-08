@@ -1116,3 +1116,36 @@ def test_state_file_written_every_tick_with_all_schema_keys_and_strict_json(
         mirror_disk = json.loads(writer.mirror_path.read_text(encoding="utf-8"))  # type: ignore[union-attr]
         assert list(on_disk.keys()) == list(DECISION_KEYS)
         assert on_disk == mirror_disk == returned
+
+
+def test_controller_s5_withholds_second_movement_until_k_arrives(
+    walled_6x6_config: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    cfg = _make_cfg(walled_6x6_config, resync_frames=2)
+    # Delay ack for command #0 ("F") beyond F's 6s timeout (8.5s > 6.0s):
+    ctrl, world, mock, _clock, _writer = _build_sim_stack(
+        cfg,
+        tmp_path,
+        fires=[(2, 3)],
+        robot_cell=(5, 0),
+        robot_heading="N",
+        faults=MockFaults(ack_delay_s=8.5),
+    )
+    # Tick 1: sends F (1 movement byte), K is withheld beyond timeout -> COMMUNICATION_ERROR + S.
+    s1 = ctrl.step()
+    assert s1["action_state"] == "COMMUNICATION_ERROR"
+    assert [c for c in mock.received_commands if c in ("F", "L", "R")] == ["F"]
+
+    # Tick 2: still holding (resync 1/2), no second movement byte sent!
+    s2 = ctrl.step()
+    assert s2["action_state"] == "COMMUNICATION_ERROR"
+    assert [c for c in mock.received_commands if c in ("F", "L", "R")] == ["F"]
+
+    # Now restore normal ack speed, deliver delayed K, and complete resync -> next movement sent!
+    mock._faults.ack_delay_s = 0.0
+    mock.inject_inbound_bytes(b"K")
+    s3 = ctrl.step()
+    assert s3["action_state"] == "NAVIGATING"
+    assert len([c for c in mock.received_commands if c in ("F", "L", "R")]) == 2
+    assert world.violations == []
