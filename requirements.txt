@@ -1,1 +1,13 @@
+# Member 2 - navigation, priority, controller, HC-05 Bluetooth
 pyserial>=3.5
+
+# Member 3 / Member 1 - dashboard, simulation, RAG co-pilot, vision
+streamlit==1.45.1
+plotly==5.24.1
+numpy>=1.26,<3
+pillow>=10,<12
+opencv-python>=4.8
+
+# Optional: YOLO fire/smoke backend for vision/detector.py (large download; CPU works).
+# Without it the detector uses its built-in OpenCV fallback.
+# ultralytics>=8.0

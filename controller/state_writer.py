@@ -18,9 +18,30 @@ import logging
 import os
 from pathlib import Path
 import tempfile
+import time
 from typing import Any
 
 logger = logging.getLogger("fire_robot.controller")
+
+_REPLACE_RETRIES: int = 10
+_REPLACE_RETRY_DELAY_S: float = 0.01
+
+
+def _replace_with_retry(src: Path, dst: Path) -> None:
+    """``os.replace`` that retries briefly on ``PermissionError``.
+
+    On Windows the rename fails while another process (the Streamlit dashboard)
+    has ``dst`` open for its short read. Retrying for at most ~0.1 s keeps every
+    tick's state write instead of dropping it. Other errors propagate unchanged.
+    """
+    for attempt in range(_REPLACE_RETRIES):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_RETRIES - 1:
+                raise
+            time.sleep(_REPLACE_RETRY_DELAY_S)
 
 
 class AtomicStateWriter:
@@ -41,7 +62,8 @@ class AtomicStateWriter:
                 ``outputs/navigation_state.json``). Ignored if ``None`` or
                 resolving to the same file as ``state_path``.
             replace_fn: optional ``(src_path, dst_path) -> None`` hook defaulting
-                to ``os.replace`` (injectable in tests to observe pre-replace
+                to ``os.replace`` with a short ``PermissionError`` retry for
+                Windows readers (injectable in tests to observe pre-replace
                 atomicity or simulate filesystem failures).
         Outputs:
             Configured ``AtomicStateWriter``.
@@ -58,7 +80,7 @@ class AtomicStateWriter:
             else None
         )
         self._replace_fn: Callable[[Path, Path], None] = (
-            replace_fn if replace_fn is not None else os.replace
+            replace_fn if replace_fn is not None else _replace_with_retry
         )
 
     @classmethod

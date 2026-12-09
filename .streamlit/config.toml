@@ -1,0 +1,14 @@
+[theme]
+base = "dark"
+# Neutral cyan system accent - red/amber/purple are reserved for FIRE / SMOKE / SAFETY HOLD alerts
+primaryColor = "#39C5CF"
+backgroundColor = "#0A0C10"
+secondaryBackgroundColor = "#11151C"
+textColor = "#E6EDF3"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

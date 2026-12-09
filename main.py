@@ -267,6 +267,12 @@ def build_controller(
             camera_index=opts["camera_index"],
             frame_provider=frame_provider,
         )
+        if bt_mock and effective_transport is None:
+            # Camera demo without hardware: only --mock-bt + VISION_VIRTUAL_ROBOT. Never real BT.
+            effective_transport, owned_resource_closer = _wire_virtual_robot(
+                clock=clock,
+                closer=owned_resource_closer,
+            )
 
     sender = BluetoothSender(
         merged_config,
@@ -615,6 +621,36 @@ def _wire_detector_vision(
         return dict(get_vision_state(frame))
 
     return _detector_callable, closer
+
+
+def _wire_virtual_robot(
+    *,
+    clock: Callable[[], float],
+    closer: Callable[[], None] | None,
+) -> tuple[Transport | None, Callable[[], None] | None]:
+    """Moving virtual robot for ``--vision-source detector --mock-bt`` camera demos.
+
+    When ``VISION_VIRTUAL_ROBOT`` is set, ``vision.detector.start_virtual_robot()``
+    returns a ``WorldHook`` whose pose follows every acknowledged ``F``/``L``/``R``
+    and is reported back by ``get_vision_state()``. It is wired into a
+    ``MockArduinoTransport``. Returns ``(None, closer)`` (unchanged behavior) when
+    the variable is unset or the detector has no virtual-robot support. Never
+    called for ``--real-bt``.
+    """
+    detector_mod = importlib.import_module("vision.detector")
+    start = getattr(detector_mod, "start_virtual_robot", None)
+    world = start() if callable(start) else None
+    if world is None:
+        return None, closer
+    mock_arduino_mod = importlib.import_module("bluetooth.mock_arduino")
+    logger.info("Camera demo: virtual robot follows acknowledged mock Bluetooth commands")
+
+    def _close() -> None:
+        detector_mod.stop_virtual_robot()
+        if closer is not None:
+            closer()
+
+    return mock_arduino_mod.MockArduinoTransport(clock=clock, world=world), _close
 
 
 def _attach_resource_closer_to_shutdown(
